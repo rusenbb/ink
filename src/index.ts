@@ -20,3 +20,4 @@ export * from "./morph.ts";
 export * from "./strokes.ts";
 export * from "./tensors.ts";
 export * from "./parallel.ts";
+export * from "./objects/index.ts";
