@@ -18,3 +18,5 @@ export * from "./session.ts";
 export * from "./captions.ts";
 export * from "./morph.ts";
 export * from "./strokes.ts";
+export * from "./tensors.ts";
+export * from "./parallel.ts";

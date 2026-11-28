@@ -67,6 +67,23 @@ A full worked example, one concept shown end to end with almost no words, is
 Turing as an engraving, the agent family, and a superintelligence that does
 not fit in its sandbox.
 
+### Tensors (`tensors.ts`)
+
+For explaining models: `wash(x, y, w, h, { tone })` is a flat ink wash laid by a
+broad brush (it fills in the brush direction as it is drawn). Built on it:
+`grid(tones, { cell, labels })` (heatmap / weight matrix / embedding table;
+`null` leaves a cell blank; parts `frame fills labels`, `cells[i][j]`,
+`center(i, j)`), `vector(tones)`, `bars(values)` (a histogram that grows from
+its axis) and `tokens(["the", " pen", " write", "s"])` (a sentence set inline
+whose pieces can be cut apart and boxed; `.pieces .words .boxes .xs .cuts`).
+`examples/transformer.ts` (~2 min) uses all of them: tokens, embedding lookup,
+positional waves, q·k scores, softmax, weighted sum, the causal attention
+matrix, four heads, a mixture of experts and the next word.
+
+Long scenes: `await renderParallel(s, "out/x.mp4")` re-runs the script in one
+worker per core, each rendering its own slice of frames, and joins the slices
+without re-encoding (guard snapshots with `if (!process.env.INK_PART)`).
+
 ### Portraits from photos
 
 ```ts
