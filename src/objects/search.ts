@@ -494,7 +494,7 @@ export const chessQueen = define(pieceMeta("queen", "satranç veziri"), makePiec
 /** A Staunton bishop with the mitre slit. `black`. Parts: piece, shadow. */
 export const chessBishop = define(pieceMeta("bishop", "satranç fili"), makePiece("bishop"));
 /** A Staunton knight, horse head facing left. `black`. Parts: piece, shadow. */
-export const chessKnight = define(pieceMeta("knight", "satranç atı"), makePiece("knight"));
+// chess-knight is an engraving from a reference photo: see engraved.ts
 /** A Staunton rook with battlements. `black`. Parts: piece, shadow. */
 export const chessRook = define(pieceMeta("rook", "satranç kalesi"), makePiece("rook"));
 /** A Staunton pawn. `black`. Parts: piece, shadow. */

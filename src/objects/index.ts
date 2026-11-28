@@ -9,6 +9,7 @@ export * from "./learning.ts";
 export * from "./language.ts";
 export * from "./machine.ts";
 export * from "./world.ts";
+export * from "./engraved.ts";
 
 // Every object is also a CLI maker: bin/ink do s.json '{"op":"draw","id":"s","make":"balance-scale","args":{"size":300},"at":[960,540]}'
 import { makers } from "../session.ts";

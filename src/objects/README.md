@@ -48,6 +48,7 @@ object("dice", v(400, 500), { size: 160, value: 6 });   // any object by key
 | `learning.ts` | 18 | data-fit, loss-curve, goodhart-rug, reward-cookie, dog-treat, carrot-stick, trophy, medal, gold-star, thermostat, gauge, gears, dartboard, gradient-valley, funnel, sprout, chalkboard, abacus |
 | `language.ts` | 15 | token-strip, rubber-stamp, scissors, positional-waves, attention-links, multimodal, chat-bubble, open-book, scroll, quill-inkpot, typewriter, envelope, bookshelf, lookup-card, newspaper |
 | `machine.ts` | 19 | chip, gpu, server-rack, datacenter, keyboard, laptop, monitor, camera, microphone, loudspeaker, robot-arm, battery, lightning, plug, vacuum-tube, punch-card, satellite-dish, thermometer, stopwatch |
+| `engraved.ts` | 2 | chess-knight, reward-cookie (engraved from reference photos in `refs/` by the portrait engine; use this for forms too subtle to construct) |
 | `world.ts` | 18 | globe, mountains, mountain-path, tree, house, bridge, sun-cloud, moon, clock, pocket-watch, key, padlock, door, sailing-ship, candle, teacup, bicycle, pendulum |
 
 Every object is also a CLI maker: `bin/ink do s.json '{"op":"draw","id":"d","make":"die","args":{"value":6},"at":[960,540]}'`.
