@@ -6,7 +6,7 @@
 // `textWidth`. Everything is centred on its own origin; place it with .at().
 import { createCanvas } from "@napi-rs/canvas";
 import { type Vec, v } from "./geom.ts";
-import { Figure, Group, Node, type RenderCtx, type Tint, mixColor, tintOf } from "./node.ts";
+import { Figure, Group, Node, type RenderCtx, type Tint, inkColor, mixColor, tintOf } from "./node.ts";
 import { type Mat, matMul } from "./stroke.ts";
 import { rng } from "./rng.ts";
 import type { Stroke } from "./stroke.ts";
@@ -70,7 +70,7 @@ export class Wash extends Node {
     ctx.save();
     ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
     const alpha = (0.05 + 0.8 * this.tone) * op;
-    ctx.fillStyle = mixColor(this.color, tintOf(st, color));
+    ctx.fillStyle = inkColor(rc, this.color, tintOf(st, color));
     // the region covered so far, in the brush's direction
     const rect = (u0: number, u1: number, s0: number, s1: number) => {
       const { x, y, w, h } = this;
