@@ -125,6 +125,12 @@ export type PortraitOpts = {
   gamma?: number;
   /** Oval vignette in photo fractions: centre x, y, radius x, y, softness. false = none. */
   vignette?: false | { cx?: number; cy?: number; rx?: number; ry?: number; soft?: number };
+  /**
+   * Free-form fade, same size as the photo (white = draw, black = paper), e.g. a ragged edge.
+   * It thins the hatching like the vignette does, and no outline or feature line is drawn
+   * where it is fading, so the drawing just stops instead of gaining a contour.
+   */
+  fade?: Tone;
   /** Iso-levels of the outline (darkness 0..1). [] = no outline. */
   outline?: number[];
   /** Blur (source px) before tracing the outline. */
@@ -165,6 +171,21 @@ export function portrait(src: Tone, o: PortraitOpts = {}): Portrait {
   const subject = keep ? src.d.filter((_, i) => keep.d[i] > 0.5) : src.d;
   const lo = percentile(subject.length > 100 ? subject : src.d, qlo), hi = percentile(subject.length > 100 ? subject : src.d, qhi);
   const g = o.gamma ?? 1.5;
+  const fade = o.fade && o.fade.w === src.w && o.fade.h === src.h ? o.fade : undefined;
+  if (o.fade && !fade) console.warn("ink: portrait fade size differs from the photo; ignored");
+  /** parts of a line that lie where the fade leaves the drawing whole */
+  const unfaded = (pts: Vec[]): Vec[][] => {
+    if (!fade) return [pts];
+    const runs: Vec[][] = [];
+    let run: Vec[] = [];
+    for (const q of pts) {
+      const sx = Math.round(q.x / k + src.w / 2), sy = Math.round(q.y / k + src.h / 2);
+      const f = fade.d[Math.min(src.h - 1, Math.max(0, sy)) * src.w + Math.min(src.w - 1, Math.max(0, sx))];
+      if (f < 0.97) { if (run.length > 3) runs.push(run); run = []; } else run.push(q);
+    }
+    if (run.length > 3) runs.push(run);
+    return runs;
+  };
   const vg = o.vignette === false ? null : { cx: 0.5, cy: 0.46, rx: 0.5, ry: 0.52, soft: 0.16, ...(o.vignette ?? {}) };
   const noise = rng(seed + 3);
   const lobes = Array.from({ length: 7 }, () => [noise.range(0, 6.28), noise.range(0.02, 0.06)]);
@@ -181,6 +202,7 @@ export function portrait(src: Tone, o: PortraitOpts = {}): Portrait {
     let t = clamp((src.d[y * src.w + x] - lo) / Math.max(1e-6, hi - lo));
     t = Math.pow(t, g);
     if (vg) t *= vigAt(x, y);
+    if (fade) t *= fade.d[y * src.w + x];
     if (keep) t *= clamp((keep.d[y * src.w + x] - 0.15) / 0.6);
     base.d[y * src.w + x] = t;
   }
@@ -239,7 +261,7 @@ export function portrait(src: Tone, o: PortraitOpts = {}): Portrait {
       const closed = Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 3;
       if (L < (o.minOutline ?? 26) * (closed ? 2.5 : 1)) continue;
       // long contours become a few strokes, as a hand would draw them
-      for (const part of splitPath(pts, 160 + R() * 120)) {
+      for (const part of unfaded(pts).flatMap((r) => splitPath(r, 160 + R() * 120))) {
         outlineStrokes.push(pen(part, { seed: seed + 100 + outlineStrokes.length * 7 + li, width: width * 1.5, wobble: 0.35, taper: [0.12, 0.3], blot: 0.15, alpha: 0.9, color }));
       }
     }
@@ -255,7 +277,7 @@ export function portrait(src: Tone, o: PortraitOpts = {}): Portrait {
       const closed = Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) < 3;
       // small closed loops are texture (tweed, skin), not features
       if (L < (o.minOutline ?? 26) * (closed ? 2 : 0.8)) continue;
-      for (const part of splitPath(pts, 120 + R() * 80)) {
+      for (const part of unfaded(pts).flatMap((r) => splitPath(r, 120 + R() * 80))) {
         outlineStrokes.push(pen(part, { seed: seed + 5000 + outlineStrokes.length * 7, width: width * 1.25, wobble: 0.3, taper: [0.15, 0.3], blot: 0.1, alpha: 0.9, color }));
       }
     }

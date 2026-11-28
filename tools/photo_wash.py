@@ -17,13 +17,33 @@ def soft(img, lift=110):
     hsv = cv2.cvtColor(c,cv2.COLOR_BGR2HSV).astype(np.float32); hsv[...,1]=np.clip(hsv[...,1]*1.05,0,255); hsv[...,2]=np.clip(hsv[...,2]*0.6+lift,0,255)
     return cv2.cvtColor(hsv.astype(np.uint8),cv2.COLOR_HSV2BGR).astype(np.float32)/255
 
+def blotch(h, w, seed, scales=(9, 23, 57)):
+    """watercolor unevenness: smooth random field 0..1 (pigment pooling and thin spots)"""
+    r = np.random.default_rng(seed); f = np.zeros((h, w), np.float32); t = 0
+    for k, c in enumerate(scales):
+        g = r.random((max(2, round(c * h / w)) + 1, c + 1)).astype(np.float32)
+        f += cv2.resize(g, (w, h), interpolation=cv2.INTER_CUBIC) / (k + 1); t += 1 / (k + 1)
+    f /= t
+    return (f - f.min()) / (f.max() - f.min() + 1e-6)
+
 if sys.argv[1] == "--full":
     cover, photo, out = sys.argv[2:5]
     W = cv2.imread(cover).astype(np.float32)/255
-    P = cv2.resize(cv2.imread(photo),(W.shape[1],W.shape[0]),interpolation=cv2.INTER_AREA)
+    h, w = W.shape[:2]
+    P = cv2.resize(cv2.imread(photo),(w,h),interpolation=cv2.INTER_AREA)
     c = soft(P, 95)
     paper = np.median(W.reshape(-1,3),0)
-    a = 0.55
+    # the drawing's ragged edge (from photo_cover.ts), moved about so the color does not follow the ink exactly
+    ep = cover.replace(".png", "-edge.png")
+    try: edge = cv2.resize(cv2.imread(ep, cv2.IMREAD_GRAYSCALE), (w, h)).astype(np.float32)/255
+    except Exception: edge = np.ones((h, w), np.float32)
+    n = blotch(h, w, 11)
+    wet = cv2.GaussianBlur(edge, (0, 0), 0.004 * w) + (n - 0.5) * 0.5
+    reach = np.clip((wet - 0.3) / 0.15, 0, 1)
+    # uneven pigment: pools and thin spots, plus a fine grain
+    grain = cv2.GaussianBlur(np.random.default_rng(5).random((h, w)).astype(np.float32), (0, 0), 1.2)
+    a = (0.38 + 0.3 * blotch(h, w, 23, (6, 17, 41)) + 0.12 * (grain - 0.5)) * reach
+    a = a[..., None]
     res = np.clip(W*((1-a) + a*(c/paper)),0,1)
     cv2.imwrite(out,(res*255).astype(np.uint8))
     sys.exit()
