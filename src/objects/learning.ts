@@ -166,11 +166,15 @@ export const lossCurve = define({
 // ---------------------------------------------------------------- reward hacking
 
 /**
- * Goodhart's law: a patterned rug on the floor with a visible lump where the
- * dirt was swept under it, a few crumbs left at the edge, and the broom (or,
- * with `sweeper: "robot"`, the robot vacuum) beside it. The lump is its own
- * last part so a scene can draw the clean rug first and reveal the lump.
- * Parts: floor, rug, fringe, pattern, sweeper, crumbs, lump. Handle `lumpAt`.
+ * Goodhart's law: a rug on a patch of wooden floor in three-quarter view.
+ * Its near corner is peeled back, showing the flap's underside and the
+ * mound of dust and crumbs swept under it; in the middle the fabric bulges
+ * over more hidden dirt (the border and medallion lines ride up over it).
+ * The sweeper lies beside it in the same perspective: a broom (default) or,
+ * with `sweeper: "robot"`, a robot vacuum disc. The bulge's shading and
+ * wrinkles are the last part, so a scene can draw the tidy-looking rug first.
+ * Parts: floor, rug (outline and the peeled flap), fringe, pattern, sweeper,
+ * crumbs (the hidden pile), lump. Handles `lumpAt`, `pileAt` (scene points).
  */
 export const goodhartRug = define({
   key: "goodhart-rug", category: "learning", tr: "halı altına süpürülmüş toz", en: "dirt swept under the rug",
@@ -179,122 +183,444 @@ export const goodhartRug = define({
 }, (c: Vec, o: ObjOpts & { sweeper?: "broom" | "robot" } = {}) => {
   const s = scale(o, 200);
   const R = s.R.fork(3);
-  // the rug in perspective: back edge shorter and higher
-  const TL = v(-48, -14), TR = v(34, -14), BR = v(58, 30), BL = v(-64, 30);
-  const L = (a: Vec, b: Vec, t: number) => v(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-  const at = (u: number, w: number) => L(L(TL, TR, u), L(BL, BR, u), w); // u along, w toward viewer
-  const th = 1.6;
-  const floor = fig(shadeIn(s, and(insidePoly([v(-66, 30), v(62, 30), v(66, 36), v(-62, 36)]), not(insidePoly([BL, BR, v(BR.x, BR.y + th), v(BL.x, BL.y + th)]))), [-66, 30, 132, 7], { angle: 0, spacing: 1.5, tone: (p) => 0.75 - (p.y - 30) / 8 }));
-  const rug = fig(
-    poly(s, [TL, TR, BR, BL], {}, true),
-    seg(s, BL, v(BL.x, BL.y + th), { width: s.w * 0.7 }), seg(s, BR, v(BR.x, BR.y + th), { width: s.w * 0.7 }),
-    seg(s, v(BL.x, BL.y + th), v(BR.x, BR.y + th), { width: s.w * 0.7 }),
-  );
-  const tassels = (a: Vec, b: Vec, dir: Vec) => Array.from({ length: 11 }, (_, i) => {
-    const p = L(a, b, (i + 0.5) / 11);
-    return stroke(s, [p, v(p.x + dir.x * 0.5 + R.range(-0.4, 0.4), p.y + dir.y * 0.5), v(p.x + dir.x + R.range(-0.8, 0.8), p.y + dir.y + R.range(-0.5, 0.5))], { width: s.w * 0.45 });
+  // floor plane: u across, w away from the viewer, in perspective
+  const pr = (u: number, w: number) => { const Z = 3 + w; return v((270 * u) / Z, -207 + 620 / Z); };
+  const prV = (q: Vec) => pr(q.x, q.y);
+  const unpr = (p: Vec) => { const Z = 620 / (p.y + 207); return v((p.x * Z) / 270, Z - 3); };
+  const lerpF = (a: Vec, b: Vec, t: number) => v(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+  /** split a polyline into the runs where keep() holds, sampled finely */
+  const runsOf = (pts: Vec[], keep: (q: Vec) => boolean, step = 0.01) => {
+    const out: Vec[][] = []; let run: Vec[] = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const n = Math.max(1, Math.ceil(Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y) / step));
+      for (let k = 0; k <= n; k++) { if (k === 0 && i > 0) continue; const q = lerpF(pts[i], pts[i + 1], k / n); if (keep(q)) run.push(q); else { if (run.length > 1) out.push(run); run = []; } }
+    }
+    if (run.length > 1) out.push(run);
+    return out;
+  };
+  const penS = (pts: Vec[], o2: Parameters<typeof stroke>[2] = {}) => pen(pts.map((p) => s.P(p.x, p.y)), { width: s.w, wobble: 0.3, taper: [0.04, 0.1], color: s.o.color, ...o2, seed: s.n() });
+  // the rug, turned a little on the floor; (a, b) are its own coordinates
+  const rc = v(-0.04, 0.02), ra = 0.22, rca = Math.cos(ra), rsa = Math.sin(ra);
+  const Lv = (q: Vec) => v(rc.x + q.x * rca - q.y * rsa, rc.y + q.x * rsa + q.y * rca);
+  const toL = (q: Vec) => { const x = q.x - rc.x, y = q.y - rc.y; return v(x * rca + y * rsa, -x * rsa + y * rca); };
+  const prL = (q: Vec) => prV(Lv(q));
+  const u0 = -0.58, u1 = 0.58, w0 = -0.34, w1 = 0.34;
+  // the bulge: a soft rise in the fabric, in design units of height
+  const lc = v(0.16, -0.12), H = 9, sa = 0.18, sb = 0.12;
+  const hL = (q: Vec) => H * Math.exp(-(((q.x - lc.x) / sa) ** 2) - (((q.y - lc.y) / sb) ** 2));
+  const prS = (q: Vec) => add(prL(q), v(0, -hL(q)));
+  const lineL = (run: Vec[], o2: Parameters<typeof stroke>[2] = {}) => penS(run.map(prS), o2);
+  // the peeled corner: the triangle C-P1-P2 folds back over the fold line, curling up toward its tip
+  const C = v(u0, w0), P1 = v(u0 + 0.42, w0), P2 = v(u0, w0 + 0.34);
+  const dx = P2.x - P1.x, dy = P2.y - P1.y, dl = Math.hypot(dx, dy);
+  const nx = -dy / dl, ny = dx / dl;
+  const distF = (q: Vec) => (q.x - P1.x) * nx + (q.y - P1.y) * ny;
+  const dCmax = Math.abs(distF(C));
+  const refl = (q: Vec) => { const d = distF(q); return v(q.x - 2 * d * nx, q.y - 2 * d * ny); };
+  const liftOf = (q: Vec) => 10 * (Math.abs(distF(q)) / dCmax) ** 1.4;
+  const foldS = (q: Vec) => add(prL(refl(q)), v(0, -liftOf(q)));
+  const Cf = refl(C), CfS = foldS(C);
+  const inRect = (q: Vec) => q.x > u0 && q.x < u1 && q.y > w0 && q.y < w1;
+  const inCornerTri = (q: Vec) => inPoly(q, [C, P1, P2]);
+  const coveredL = (q: Vec) => inRect(q) && !inCornerTri(q);
+  const covered = (q: Vec) => coveredL(toL(q));
+  const P1s = prL(P1), P2s = prL(P2);
+  const edgeA = Array.from({ length: 13 }, (_, i) => foldS(lerpF(P1, C, i / 12))); // the near edge, peeled
+  const edgeB = Array.from({ length: 13 }, (_, i) => foldS(lerpF(P2, C, i / 12))); // the end edge, peeled
+  const foldMid = add(lerpF(P1s, P2s, 0.5), v(0.3, -1.6));
+  const flapPoly = [...edgeA, ...edgeB.slice().reverse(), ...spline([P2s, foldMid, P1s], 0.5)];
+  const inFlap = insidePoly(flapPoly);
+  // the sweeper's footprint on the floor, so the boards stop at it
+  const robotC = v(0.8, -0.28), robotR = 0.13;
+  const bH0 = v(1.05, 0.2), bH1 = v(0.74, -0.3), bEnd = v(0.6, -0.46);
+  const nearSeg = (q: Vec, a: Vec, b: Vec, r: number) => { const t = Math.max(0, Math.min(1, ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2))); return Math.hypot(q.x - a.x - (b.x - a.x) * t, q.y - a.y - (b.y - a.y) * t) < r; };
+  const robot = o.sweeper === "robot";
+  const underSweeper = (q: Vec) => robot ? Math.hypot(q.x - robotC.x, q.y - robotC.y) < robotR + 0.03 : nearSeg(q, bH0, bH1, 0.025) || nearSeg(q, bH1, bEnd, 0.1);
+  // the pile: a mound on the floor where the corner was, running on under the rug past the fold
+  const pileL = lerpF(C, lerpF(P1, P2, 0.5), 0.8);
+  const pileS = prL(pileL);
+  const pRx = 21, pRy = 7.5;
+  const inMound = (p: Vec) => Math.hypot((p.x - pileS.x) / pRx, (p.y - pileS.y) / pRy) < 1;
+  const pileVisible = (p: Vec) => inMound(p) && inCornerTri(toL(unpr(p))) && !inFlap(p);
+  // floor: a patch of boards that fades out at its edges
+  const fl: Stroke[] = [];
+  const fc = v(0.08, 0.0), fru = 1.02, frw = 0.62;
+  const fd = (q: Vec) => Math.hypot((q.x - fc.x) / fru, (q.y - fc.y) / frw);
+  const floorKeep = (q: Vec) => !covered(q) && !underSweeper(q) && !inMound(prV(q)) && !inFlap(prV(q));
+  const bw = 0.12;
+  for (let k = -9; k <= 9; k++) {
+    const u = fc.x + k * bw;
+    const span = 1 - ((u - fc.x) / fru) ** 2; if (span <= 0.05) continue;
+    const half = frw * Math.sqrt(span) * R.range(0.82, 0.98);
+    const wa = fc.y - half, wb = fc.y + half * R.range(0.85, 1);
+    const pieces = Math.ceil((wb - wa) / 0.07);
+    for (let j = 0; j < pieces; j++) {
+      const qa = v(u, wa + ((wb - wa) * j) / pieces), qb = v(u, wa + ((wb - wa) * (j + 1)) / pieces);
+      const al = 0.9 * (1 - fd(lerpF(qa, qb, 0.5)) ** 3);
+      if (al < 0.1) continue;
+      for (const run of runsOf([qa, qb], floorKeep)) fl.push(penS(run.map(prV), { width: s.w * (0.35 + 0.25 * al), alpha: al, taper: [0, 0] }));
+    }
+    for (let j = 0; j < 2; j++) {
+      const wj = R.range(wa + 0.08, wb - 0.08); const al = 0.85 * (1 - fd(v(u + bw / 2, wj)) ** 3);
+      if (al < 0.15) continue;
+      for (const run of runsOf([v(u, wj), v(u + bw, wj)], floorKeep)) fl.push(penS(run.map(prV), { width: s.w * 0.4, alpha: al }));
+    }
+  }
+  // the rug's thin shadow along its near and right edges
+  const rugS = [P1s, prL(v(u1, w0)), prL(v(u1, w1))];
+  fl.push(...shadeIn(s, (p) => { for (let i = 0; i < 2; i++) { const a = rugS[i], b = rugS[i + 1]; const t = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2); if (t < 0 || t > 1) continue; const d = Math.hypot(p.x - a.x - (b.x - a.x) * t, p.y - a.y - (b.y - a.y) * t); const below = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) > 0; if (d < 1.8 && below) return true; } return false; }, [-100, -50, 200, 100], { tone: 0.6, spacing: 0.8, angle: 0.25 }).strokes);
+  const floor = fig(...fl);
+  // rug: the flat edges, their thickness, the rolled fold and the peeled flap with its own thickness
+  const edgeT = 1.2;
+  const flatEdge = [P1, v(u1, w0), v(u1, w1), v(u0, w1), P2];
+  const rugStrokes: Stroke[] = [
+    lineL(runsOf(flatEdge, () => true, 0.02)[0], { width: s.w * 1.0 }),
+    penS([P1, v(u1, w0), v(u1, w1)].map(prL).map((p) => v(p.x, p.y + edgeT)), { width: s.w * 0.6 }),
+    seg(s, P1s, add(P1s, v(0, edgeT)), { width: s.w * 0.5 }),
+    stroke(s, [P1s, foldMid, P2s], { width: s.w * 1.0 }),
+    stroke(s, [P1s, add(lerpF(P1s, P2s, 0.5), v(0.6, 0.4)), P2s], { width: s.w * 0.4, alpha: 0.7 }),
+    stroke(s, edgeA, { width: s.w * 0.95 }), stroke(s, edgeB, { width: s.w * 0.95 }),
+    // the flap's thickness shows along its near edge and round its tip
+    stroke(s, edgeA.slice(2).map((p) => v(p.x + 0.3, p.y + edgeT)), { width: s.w * 0.55 }),
+    seg(s, CfS, add(CfS, v(0.3, edgeT)), { width: s.w * 0.5 }),
+  ];
+  // the underside: coarse backing, a woven crosshatch darkening toward the crease
+  rugStrokes.push(...shadeIn(s, inFlap, [Math.min(...flapPoly.map((p) => p.x)) - 1, Math.min(...flapPoly.map((p) => p.y)) - 1, 70, 50], { tone: (p) => { const q = unpr(p); return 0.35 + 0.4 * Math.max(0, 1 - Math.abs(distF(toL(q))) / (dCmax * 0.6)); }, spacing: 1.1, cross: true, angle: 0.6 }).strokes);
+  // the flap's shadow on the rug beside it
+  const shPoly = [P1s, ...edgeA.slice(1), add(CfS, v(5, 5)), add(P1s, v(5, 1.5))];
+  rugStrokes.push(...shadeIn(s, and(insidePoly(shPoly), not(inFlap), (p) => covered(unpr(p))), [P1s.x - 2, CfS.y - 2, 60, 40], { tone: 0.7, spacing: 0.8, angle: 0.2 }).strokes);
+  const rug = fig(...rugStrokes);
+  // fringe on the short ends, and on the peeled part of the left end (riding up with the flap)
+  const tassels = (a: Vec, b: Vec, out: Vec, n: number, map: (q: Vec) => Vec) => Array.from({ length: n }, (_, i) => {
+    const t = (i + 0.5) / n; const base = lerpF(a, b, t);
+    const p0 = map(base), p1 = add(map(v(base.x + out.x, base.y + out.y)), v(R.range(-0.4, 0.4), R.range(-0.3, 0.3)));
+    return stroke(s, [p0, lerpF(p0, p1, 0.5), p1], { width: s.w * 0.45 });
   });
-  const fringe = fig(...tassels(TL, BL, v(-5, 0.6)), ...tassels(TR, BR, v(5, 0.6)));
-  const lc = v(-6, 9);
-  const hump = [v(lc.x - 22, lc.y + 7), v(lc.x - 15, lc.y - 1), v(lc.x - 4, lc.y - 8), v(lc.x + 8, lc.y - 7), v(lc.x + 18, lc.y + 1), v(lc.x + 26, lc.y + 8)];
-  const humpRegion = [...hump, v(lc.x + 16, lc.y + 9), v(lc.x - 10, lc.y + 9)];
-  // kilim pattern: an inner border and two bands of zigzag near the ends
-  const inset = [at(0.04, 0.1), at(0.96, 0.1), at(0.96, 0.9), at(0.04, 0.9)];
-  const zig = (u0: number) => stroke(s, Array.from({ length: 9 }, (_, i) => at(u0 + (i % 2 ? 0.035 : 0), 0.14 + (0.72 * i) / 8)), { width: s.w * 0.55, wobble: 0.1 });
-  const pattern = fig(
-    poly(s, inset, { width: s.w * 0.55 }, true),
-    ...[0.1, 0.16, 0.84, 0.9].map((u) => seg(s, at(u, 0.12), at(u, 0.88), { width: s.w * 0.45 })),
-    zig(0.115), zig(0.855),
-    poly(s, [at(0.06, 0.16), at(0.94, 0.16), at(0.94, 0.84), at(0.06, 0.84)], { width: s.w * 0.35, alpha: 0.8 }, true),
-    // small lozenges scattered over the field, except where the lump rises
-    ...[0.24, 0.36, 0.5, 0.64, 0.76].flatMap((u, i) => [0.3, 0.5, 0.7].filter((w, j) => (i + j) % 2 === 0).map((w) => {
-      const m = at(u, w); const du = 0.035, dw = 0.07;
-      const rh = [at(u, w - dw), at(u + du, w), at(u, w + dw), at(u - du, w)];
-      if (insidePoly(humpRegion)(m) || Math.hypot(m.x - lc.x, (m.y - lc.y) * 1.6) < 26) return null;
-      return [poly(s, rh, { width: s.w * 0.45 }, true), ...blot(s, m, 0.6)];
-    }).filter((x) => x !== null).flat()),
-    shadeIn(s, insidePoly([at(0.1, 0.1), at(0.16, 0.1), at(0.16, 0.9), at(0.1, 0.9)]), [-60, -14, 40, 46], { tone: 0.45, spacing: 1.7, angle: -0.3 }),
-    shadeIn(s, insidePoly([at(0.84, 0.1), at(0.9, 0.1), at(0.9, 0.9), at(0.84, 0.9)]), [0, -14, 60, 46], { tone: 0.6, spacing: 1.7, angle: -0.3 }),
+  const fringe = fig(
+    ...tassels(P2, v(u0, w1), v(-0.05, 0), 9, prL),
+    ...tassels(v(u1, w0), v(u1, w1), v(0.05, 0), 18, prL),
+    ...tassels(C, P2, v(-0.05, 0), 9, foldS),
   );
-  let sweeper: Figure | Group;
-  if (o.sweeper === "robot") {
-    sweeper = robot(s.P(74, 12), 13 * s.k, { seed: s.n(), width: s.w });
-  } else {
-    // broom leaning on the wall-less air: handle and a tied straw head on the floor
-    const hTop = v(84, -46), hBot = v(73, 14);
+  // pattern: double border, kilim bands at the ends, a central medallion; all ride over the bulge
+  const pat: Stroke[] = [];
+  const onRug = (q: Vec) => coveredL(q) && !inFlap(prS(q)) && Math.abs(distF(q)) > 0.03;
+  const inset = (d: number) => [v(u0 + d, w0 + d), v(u1 - d, w0 + d), v(u1 - d, w1 - d), v(u0 + d, w1 - d), v(u0 + d, w0 + d)];
+  for (const run of runsOf(inset(0.045), onRug)) pat.push(lineL(run, { width: s.w * 0.6 }));
+  for (const run of runsOf(inset(0.075), onRug)) pat.push(lineL(run, { width: s.w * 0.35, alpha: 0.85 }));
+  for (const ue of [u0 + 0.14, u1 - 0.14]) {
+    const zz = Array.from({ length: 13 }, (_, i) => v(ue + (i % 2 ? 0.035 : -0.035), w0 + 0.1 + ((w1 - w0 - 0.2) * i) / 12));
+    for (const run of runsOf(zz, onRug)) pat.push(lineL(run, { width: s.w * 0.5 }));
+    for (const d of [-0.06, 0.06]) for (const run of runsOf([v(ue + d, w0 + 0.075), v(ue + d, w1 - 0.075)], onRug)) pat.push(lineL(run, { width: s.w * 0.4 }));
+  }
+  const loz = (ca: number, cb: number, ha: number, hb: number) => [v(ca - ha, cb), v(ca, cb - hb), v(ca + ha, cb), v(ca, cb + hb), v(ca - ha, cb)];
+  for (const [la, lb] of [[-0.25, 0.2], [0.2, 0.2], [-0.25, -0.2]]) for (const run of runsOf(loz(la, lb, 0.05, 0.04), onRug)) pat.push(lineL(run, { width: s.w * 0.45 }));
+  // faint weft lines across the field show the cloth's surface rising
+  for (let k = 0; k < 12; k++) { const b = w0 + 0.1 + k * 0.042; for (const run of runsOf([v(u0 + 0.22, b), v(u1 - 0.22, b)], onRug)) pat.push(lineL(run, { width: s.w * 0.3, alpha: 0.45 })); }
+  const pattern = fig(...pat);
+  // the sweeper, in the floor's perspective
+  let sweeper: Figure;
+  if (robot) {
+    const N2 = 48, h = 3.2;
+    const ringPts = Array.from({ length: N2 + 1 }, (_, i) => { const a = (i / N2) * Math.PI * 2; return prV(v(robotC.x + Math.cos(a) * robotR, robotC.y + Math.sin(a) * robotR)); });
+    const topPts = ringPts.map((p) => v(p.x, p.y - h));
+    const xs = ringPts.map((p) => p.x); const iL = xs.indexOf(Math.min(...xs)), iR = xs.indexOf(Math.max(...xs));
+    // the near half of the base: from the leftmost to the rightmost point passing the lowest
+    const lowI = ringPts.reduce((bi, p, i) => (p.y > ringPts[bi].y ? i : bi), 0);
+    const walk = (from: number, to: number, via: number) => { const fw: Vec[] = []; let i = from; while (true) { fw.push(ringPts[i]); if (i === to) break; i = (i + 1) % N2; } return fw.some((_, k) => (from + k) % N2 === via) ? fw : (() => { const bw2: Vec[] = []; let j = from; while (true) { bw2.push(ringPts[j]); if (j === to) break; j = (j - 1 + N2) % N2; } return bw2; })(); };
+    const front = walk(iL, iR, lowI);
+    const inTop = insidePoly(topPts);
+    const sidePoly = [...front, ...front.slice().reverse().map((p) => v(p.x, p.y - h))];
+    const bumper = Array.from({ length: 17 }, (_, i) => { const a = -0.3 + (i / 16) * (Math.PI * 0.75); return add(prV(v(robotC.x + Math.cos(-a - Math.PI / 2) * robotR * 0.82, robotC.y + Math.sin(-a - Math.PI / 2) * robotR * 0.82)), v(0, -h)); });
     sweeper = fig(
-      seg(s, v(hTop.x - 1.3, hTop.y), v(hBot.x - 1.3, hBot.y), { width: s.w * 0.8 }), seg(s, v(hTop.x + 1.3, hTop.y), v(hBot.x + 1.3, hBot.y), { width: s.w * 0.8 }),
-      ellipse(s, hTop, 1.4, 0.8, { width: s.w * 0.6 }),
-      stroke(s, [v(65, 16), v(72, 13.5), v(80, 14)], { width: s.w * 0.9 }),
-      stroke(s, [v(64.5, 19), v(72, 17), v(81, 17.5)], { width: s.w * 0.8 }),
-      stroke(s, [v(64, 16), v(62, 26), v(60, 36)]), stroke(s, [v(80, 14), v(83, 24), v(86, 34)]),
-      ...Array.from({ length: 12 }, (_, i) => { const t = (i + 0.5) / 12; const a = L(v(65, 20), v(81, 18.5), t), b = L(v(60.5, 35.5), v(85.5, 33.5), t); return stroke(s, [a, L(a, b, 0.6), v(b.x + R.range(-0.6, 0.6), b.y + R.range(0, 1.5))], { width: s.w * 0.4, alpha: 0.85 }); }),
-      shadeIn(s, insidePoly([v(77, 19), v(81, 18), v(85.5, 33.5), v(76, 34.5)]), [74, 16, 13, 20], { tone: 0.8, spacing: 1.2 }),
-      shadeIn(s, (p) => p.x > hTop.x + (hBot.x - hTop.x) * ((p.y - hTop.y) / (hBot.y - hTop.y)) && p.x < 1.3 + hTop.x + (hBot.x - hTop.x) * ((p.y - hTop.y) / (hBot.y - hTop.y)), [70, -46, 16, 60], { tone: 0.9, spacing: 1.0 }),
-      groundShadow(s, v(76, 37), 14, 2, { tone: 0.6 }),
+      pen(topPts.map((p) => s.P(p.x, p.y)), { width: s.w, wobble: 0.3, color: s.o.color, seed: s.n() }),
+      stroke(s, front.filter((_, i) => i % 2 === 0), { width: s.w }),
+      seg(s, ringPts[iL], topPts[iL], { width: s.w * 0.8 }), seg(s, ringPts[iR], topPts[iR], { width: s.w * 0.8 }),
+      stroke(s, bumper, { width: s.w * 0.6 }),
+      ellipse(s, add(prV(v(robotC.x - 0.02, robotC.y + 0.05)), v(0, -h)), 2.6, 1.1, { width: s.w * 0.5 }),
+      ...blot(s, add(prV(v(robotC.x + 0.06, robotC.y - 0.06)), v(0, -h)), 0.6),
+      shadeIn(s, and(insidePoly(sidePoly), not(inTop)), [Math.min(...xs) - 1, Math.min(...topPts.map((p) => p.y)), Math.max(...xs) - Math.min(...xs) + 2, 30], { tone: (p) => Math.min(1, 0.5 + (p.x - Math.min(...xs)) / 40), spacing: 0.8, angle: Math.PI / 2 - 0.1 }),
+      shadeIn(s, and(inTop, (p) => p.x > prV(robotC).x + 2), [Math.min(...xs), Math.min(...topPts.map((p) => p.y)), Math.max(...xs) - Math.min(...xs), 20], { tone: 0.25, spacing: 1.4, angle: 0.9 }),
+      shadeIn(s, and((p) => { const q = sub2(p); return Math.hypot((q.x) / 1, q.y) < 1; }, not(insidePoly(sidePoly)), not(inTop)), [-90, -40, 180, 90], { tone: 0.6, spacing: 0.9, angle: 0.1 }),
+    );
+    function sub2(p: Vec) { const ce = add(prV(robotC), v(1.5, 1)); return v((p.x - ce.x) / (robotR * 95), (p.y - ce.y) / (robotR * 40)); }
+  } else {
+    // a broom lying on the floor beside the rug: handle, binding, straw head fanning out
+    const hw = 0.9;
+    const hA = prV(bH0), hB = prV(bH1);
+    const hd = v(hB.x - hA.x, hB.y - hA.y); const hl = Math.hypot(hd.x, hd.y); const hn = v(-hd.y / hl, hd.x / hl);
+    const off = (p: Vec, k: number) => v(p.x + hn.x * k, p.y + hn.y * k);
+    const along = v(bEnd.x - bH1.x, bEnd.y - bH1.y); const al = Math.hypot(along.x, along.y);
+    const perp = v(-along.y / al, along.x / al);
+    const head = (t: number, side: number) => { const wdt = 0.035 + 0.055 * t; return prV(v(bH1.x + along.x * t + perp.x * wdt * side, bH1.y + along.y * t + perp.y * wdt * side)); };
+    const headPoly = [head(0, -1), head(0.33, -1), head(0.66, -1), head(1, -1), head(1, 1), head(0.66, 1), head(0.33, 1), head(0, 1)];
+    const bristles = Array.from({ length: 13 }, (_, i) => { const sd = -1 + (2 * (i + 0.5)) / 13; return stroke(s, [lerpF(head(0.22, -1), head(0.22, 1), (sd + 1) / 2), lerpF(head(0.6, -1), head(0.6, 1), (sd + 1) / 2), add(lerpF(head(1, -1), head(1, 1), (sd + 1) / 2), v(R.range(-0.5, 0.5), R.range(-0.3, 0.6)))], { width: s.w * 0.35, alpha: 0.85 }); });
+    sweeper = fig(
+      seg(s, off(hA, -hw), off(hB, -hw), { width: s.w * 0.85 }), seg(s, off(hA, hw), off(hB, hw), { width: s.w * 0.85 }),
+      ellipse(s, hA, hw * 1.1, hw * 0.7, { width: s.w * 0.6, rotation: Math.atan2(hd.y, hd.x) }),
+      shadeIn(s, (p) => { const t = ((p.x - hA.x) * hd.x + (p.y - hA.y) * hd.y) / (hl * hl); const n = (p.x - hA.x) * hn.x + (p.y - hA.y) * hn.y; return t > 0 && t < 1 && n > 0.1 && n < hw - 0.1; }, [Math.min(hA.x, hB.x) - 2, Math.min(hA.y, hB.y) - 2, Math.abs(hd.x) + 4, Math.abs(hd.y) + 4], { tone: 1, spacing: 0.6, angle: Math.atan2(hd.y, hd.x) }),
+      // cast shadow of the handle on the floor
+      seg(s, off(hA, hw + 1.2), off(hB, hw + 1.2), { width: s.w * 0.9, alpha: 0.35 }),
+      poly(s, headPoly, { width: s.w * 0.9 }, true),
+      ...[0.08, 0.16].map((t) => stroke(s, [head(t, -1), lerpF(head(t, -1), head(t, 1), 0.5), head(t, 1)], { width: s.w * 0.6 })),
+      ...bristles,
+      shadeIn(s, and(insidePoly(headPoly), (p) => { const a = head(0, 1), b = head(1, 1), m = lerpF(head(0, -1), head(1, -1), 0.5); void m; return (p.x - a.x) * (b.y - a.y) - (p.y - a.y) * (b.x - a.x) > -60; }), [Math.min(...headPoly.map((p) => p.x)) - 1, Math.min(...headPoly.map((p) => p.y)) - 1, 40, 40], { tone: (p) => 0.25 + Math.max(0, (p.x - head(0.5, 0).x) / 20), spacing: 1.0, angle: 0.9 }),
     );
   }
-  // crumbs that didn't make it under, at the front edge just below the lump
-  const crumbs = fig(...Array.from({ length: 22 }, () => { const x = R.range(-16, 12); const p = v(x, R.range(32.2, 34.5 - Math.abs(x + 2) / 12)); return blot(s, p, R.range(0.5, 1.0), { color: s.o.color ?? palette.sepia }); }).flat());
-  // the lump: a soft hump rising out of the rug, lit from the upper left
+  // the pile under the peeled corner: grey dust, crumbs and a curl of fluff
+  const crumbStrokes: Stroke[] = [];
+  const grey = s.o.color ?? palette.faded;
+  for (let i = 0, t = 0; i < 520 && t < 9000; t++) {
+    const p = v(pileS.x + R.range(-pRx, pRx), pileS.y + R.range(-pRy, pRy));
+    if (!pileVisible(p)) continue;
+    const e = Math.hypot((p.x - pileS.x) / pRx, (p.y - pileS.y) / pRy);
+    if (R() > 1.1 - e * 0.5 + (p.x - pileS.x) / 80) continue;
+    i++;
+    const a = R.range(0, 6.28), l = R.range(0.35, 0.9);
+    crumbStrokes.push(pen([s.P(p.x, p.y), s.P(p.x + Math.cos(a) * l, p.y + Math.sin(a) * l)], { width: Math.max(1, s.w * 0.45), wobble: 0, taper: [0, 0], blot: 0, color: grey, seed: s.n() }));
+  }
+  // the mound's soft crown, cut off where it runs under the rug
+  for (const run of runsOf(Array.from({ length: 13 }, (_, i) => { const a = Math.PI + (i / 12) * Math.PI; return v(pileS.x + Math.cos(a) * pRx * 0.92, pileS.y + Math.sin(a) * pRy * 0.85 + 1.5); }), pileVisible, 0.4)) crumbStrokes.push(penS(run, { width: s.w * 0.5, alpha: 0.85 }));
+  for (let i = 0, t = 0; i < 12 && t < 400; t++) {
+    const p = v(pileS.x + R.range(-pRx, pRx), pileS.y + R.range(-pRy, pRy)); if (!pileVisible(p)) continue; i++;
+    const r = R.range(0.6, 1.4);
+    const sh = Array.from({ length: 5 }, (_, k) => { const a = (k / 5) * Math.PI * 2 + R.range(-0.3, 0.3); return v(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r * 0.7); });
+    crumbStrokes.push(poly(s, sh, { width: s.w * 0.45 }, true), ...shadeIn(s, insidePoly(sh), [p.x - r, p.y - r, 2 * r, 2 * r], { tone: 0.8, spacing: 0.5 }).strokes);
+  }
+  const fz = add(pileS, v(-6, 1));
+  crumbStrokes.push(stroke(s, [fz, add(fz, v(2.5, -2)), add(fz, v(4.5, 0)), add(fz, v(2.5, 1.6)), add(fz, v(1.5, -0.2)), add(fz, v(3.5, -0.8))], { width: s.w * 0.35 }));
+  const crumbs = fig(...crumbStrokes);
+  // the bulge: hatching on its far-from-light flank, a crescent of shadow at its foot, wrinkles pulled toward it
+  const gradH = (q: Vec) => { const h = hL(q); return v(-2 * (q.x - lc.x) / sa ** 2 * h, -2 * (q.y - lc.y) / sb ** 2 * h); };
+  const surfAt = (p: Vec) => { let q = toL(unpr(p)); for (let i = 0; i < 3; i++) q = toL(unpr(v(p.x, p.y + hL(q)))); return q; };
+  const away = (q: Vec) => { const g = gradH(q); return (-g.x * 0.8 + g.y * 1.0) * sa / (H * 0.9); };
+  const shadowed = (q: Vec) => { const h0 = hL(q); for (let t = 0.02; t < 0.35; t += 0.03) if (hL(v(q.x - 0.7 * t, q.y + 0.7 * t)) > h0 + 38 * t) return true; return false; };
+  const L0 = prS(lc);
+  const box: [number, number, number, number] = [L0.x - 40, L0.y - 8, 80, 36];
+  const wr: Stroke[] = [];
+  for (const [ang, r0, r1] of [[0.35, 1.15, 1.9], [1.3, 1.1, 1.75], [2.3, 1.2, 2.0], [3.6, 1.15, 1.7], [4.6, 1.2, 1.85], [5.6, 1.1, 1.8]]) {
+    const pts = Array.from({ length: 5 }, (_, i) => { const r = r0 + ((r1 - r0) * i) / 4; const a = ang + 0.12 * Math.sin(i * 1.3); return v(lc.x + Math.cos(a) * sa * r, lc.y + Math.sin(a) * sb * r); });
+    if (pts.every((q) => onRug(q))) wr.push(lineL(pts, { width: s.w * 0.35, alpha: 0.6 }));
+  }
   const lump = fig(
-    stroke(s, hump, { width: s.w * 1.0 }),
-    stroke(s, [v(lc.x - 9, lc.y + 6), v(lc.x + 1, lc.y + 8.5), v(lc.x + 14, lc.y + 8)], { width: s.w * 0.45, alpha: 0.7 }),
-    stroke(s, [v(lc.x - 7, lc.y + 0), v(lc.x - 1, lc.y + 3), v(lc.x + 3, lc.y + 7)], { width: s.w * 0.35, alpha: 0.6 }),
-    shadeIn(s, and(insidePoly(humpRegion), (p) => p.x > lc.x + 2 - (p.y - lc.y) * 0.4), [lc.x - 20, lc.y - 7, 45, 17], { tone: (p) => 0.45 + (p.x - lc.x) / 40, spacing: 1.3 }),
-    shadeIn(s, insidePoly([v(lc.x + 10, lc.y + 8), v(lc.x + 24, lc.y + 7), v(lc.x + 32, lc.y + 10), v(lc.x + 14, lc.y + 11.5)]), [lc.x + 10, lc.y + 6, 24, 7], { angle: 0, tone: 0.55, spacing: 1.1 }),
+    shadeIn(s, (p) => { const q = surfAt(p); return onRug(q) && hL(q) > 0.12 * H && away(q) > 0.3; }, box, { tone: (p) => Math.min(0.75, (away(surfAt(p)) - 0.2) * 0.9), spacing: 1.2, angle: 0.95 }),
+    shadeIn(s, (p) => { const q = surfAt(p); return onRug(q) && hL(q) < 0.35 * H && shadowed(q); }, box, { tone: 0.85, spacing: 0.75, angle: 0.2 }),
+    ...wr,
   );
-  return Object.assign(place(c, { floor, rug, fringe, pattern, sweeper, crumbs, lump }), { lumpAt: toScene(c, s)(v(lc.x + 2, lc.y - 2)) });
+  const S = toScene(c, s);
+  return Object.assign(place(c, { floor, rug, fringe, pattern, sweeper, crumbs, lump }), { lumpAt: S(prS(lc)), pileAt: S(pileS) });
 });
 
 // ---------------------------------------------------------------- rewards
 
+/** Clip a polygon to the half-plane y < f(x) (Sutherland-Hodgman against a gently curved line, sampled per edge). */
+function clipBelow(poly: Vec[], f: (x: number) => number) {
+  const out: Vec[] = [];
+  const inside = (p: Vec) => p.y < f(p.x);
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const ia = inside(a), ib = inside(b);
+    if (ia) out.push(a);
+    if (ia !== ib) {
+      let lo = 0, hi = 1;
+      for (let k = 0; k < 18; k++) { const m = (lo + hi) / 2; const q = v(a.x + (b.x - a.x) * m, a.y + (b.y - a.y) * m); if (inside(q) === ia) lo = m; else hi = m; }
+      out.push(v(a.x + (b.x - a.x) * lo, a.y + (b.y - a.y) * lo));
+    }
+  }
+  return out;
+}
+
 /**
- * A reward cookie: a round biscuit in three-quarter view with a visible
- * edge, baked cracks and chocolate chips, shaded from the upper left.
- * `bite: true` takes a bite out of the right side. Parts: biscuit, edge,
- * crumbs, chips, shade.
+ * A chocolate-chip cookie, the reward: three-quarter view, an irregular
+ * domed top with a stippled baked crumb, a web of cracks, chunky chips half
+ * sunk in the dough (a few only peeking out of cracks), a visible side with
+ * an uneven bottom edge, a soft cast shadow and a few crumbs. `bite: true`
+ * takes a ragged bite out of the right, showing the porous inside.
+ * Parts: shadow, biscuit, edge, texture, shade, cracks, inside (empty without
+ * a bite), chips, crumbs.
  */
 export const rewardCookie = define({
-  key: "reward-cookie", category: "learning", tr: "ödül kurabiyesi", en: "reward cookie",
+  key: "reward-cookie", category: "learning", tr: "ödül kurabiyesi", en: "chocolate chip cookie",
   use: "reward signal, treat for good behaviour, reinforcement",
-  parts: ["biscuit", "edge", "shade", "crumbs", "chips"],
+  parts: ["shadow", "biscuit", "edge", "texture", "shade", "cracks", "inside", "chips", "crumbs"],
 }, (c: Vec, o: ObjOpts & { bite?: boolean } = {}) => {
   const s = scale(o, 170);
   const R = s.R.fork(9);
-  const rx = 46, ry = 30, th = 9;
-  const ph = R.range(0, 6);
-  let rim = Array.from({ length: 140 }, (_, i) => { const a = (i / 140) * Math.PI * 2; const k = 1 + 0.025 * Math.sin(a * 5 + ph) + 0.015 * Math.sin(a * 11 + ph * 2); return v(Math.cos(a) * rx * k, -th / 2 + Math.sin(a) * ry * k); });
-  const bc = v(rx * 0.95, -th / 2 - ry * 0.25), br = 13;
-  if (o.bite) rim = rim.map((p) => { const d = Math.hypot((p.x - bc.x) / br, (p.y - bc.y) / (br * 0.7)); if (d >= 1) return p; const a = Math.atan2(p.y - bc.y, p.x - bc.x); const k = 1 + 0.08 * Math.sin(a * 9); return v(bc.x + Math.cos(a) * br * k, bc.y + Math.sin(a) * br * 0.7 * k); });
-  const wall = sideWall(s, rim, th);
-  const biscuit = fig(pen(rim.map((p) => s.P(p.x, p.y)).concat([s.P(rim[0].x, rim[0].y), s.P(rim[2].x, rim[2].y)]), { width: s.w, wobble: 0.35, taper: [0.03, 0.08], color: s.o.color, seed: s.n() }));
-  const edge = fig(...wall.lines);
+  const cy = -6, rx = 46, ry = 26, th = 7.5;
+  const ph = [R.range(0, 6), R.range(0, 6), R.range(0, 6)];
+  const lump = (a: number) => 1 + 0.035 * Math.sin(a * 3 + ph[0]) + 0.025 * Math.sin(a * 5 + ph[1]) + 0.012 * Math.sin(a * 11 + ph[2]);
+  let N = 220;
+  const bc = v(rx * 0.48, cy + ry * 0.92), br = 23;
+  let rim = Array.from({ length: N }, (_, i) => { const a = (i / N) * Math.PI * 2; const k = lump(a); return v(Math.cos(a) * rx * k, cy + Math.sin(a) * ry * k); });
+  const inBite = (p: Vec) => o.bite && Math.hypot((p.x - bc.x) / br, (p.y - bc.y) / (br * 0.62)) < 1;
+  if (o.bite) {
+    // replace the rim inside the bite by a ragged arc of the bite that runs through the cookie
+    const orig = rim;
+    const inTop0 = insidePoly(orig);
+    const flags = orig.map((p) => !!inBite(p));
+    const i0 = flags.findIndex((f, i) => f && !flags[(i + N - 1) % N]);
+    if (i0 >= 0) {
+      let i1 = i0; while (flags[(i1 + 1) % N]) i1 = (i1 + 1) % N;
+      const A = orig[(i0 + N - 1) % N], B = orig[(i1 + 1) % N];
+      const ang = (p: Vec) => Math.atan2((p.y - bc.y) / 0.62, p.x - bc.x);
+      let aA = ang(A), aB = ang(B);
+      const mid = (x: number, y: number) => { const m = (x + y) / 2; return v(bc.x + Math.cos(m) * br, bc.y + Math.sin(m) * br * 0.62); };
+      if (aB < aA) aB += Math.PI * 2;
+      if (!inTop0(mid(aA, aB))) aB -= Math.PI * 2;
+      const M = 46;
+      const arc = Array.from({ length: M + 1 }, (_, j) => { const a2 = aA + ((aB - aA) * j) / M; const k = 1 - 0.05 * Math.abs(Math.sin(a2 * 8)) + 0.035 * R.range(-1, 1) + (R() < 0.15 ? -0.05 : 0); return v(bc.x + Math.cos(a2) * br * k, bc.y + Math.sin(a2) * br * 0.62 * k); });
+      const keep: Vec[] = [];
+      for (let k = 1; k < N; k++) { const i = (i1 + k) % N; if (flags[i]) break; keep.push(orig[i]); }
+      rim = [...keep, ...arc];
+    }
+  }
+
+  N = rim.length;
   const top = insidePoly(rim);
-  const shade = fig(
-    shadeIn(s, wall.band, wall.bbox, { tone: (p) => 0.5 + p.x / 90, spacing: 1.3, angle: Math.PI / 2 - 0.15 }),
-    shadeIn(s, and(top, (p) => { const e = Math.hypot(p.x / rx, (p.y + th / 2) / ry); return e > 0.8 && p.x / rx + (p.y + th / 2) / ry > 0.45; }), [-rx, -th / 2 - ry, 2 * rx, 2 * ry], { tone: (p) => Math.min(1, (Math.hypot(p.x / rx, (p.y + th / 2) / ry) - 0.78) * 4), spacing: 1.2, angle: 1.0 }),
+  const thk = (x: number) => th + 0.5 * Math.sin(x * 0.17 + ph[0]) + 0.3 * Math.sin(x * 0.61 + ph[1]);
+  // visible side: rim points whose drop lands outside the top (front of the cookie and the back wall of a bite)
+  const inSweep = (p: Vec) => { for (let i = 0; i <= 8; i++) if (top(v(p.x, p.y - (thk(p.x) * i) / 8.6))) return true; return false; };
+  const vis = rim.map((p) => !inSweep(v(p.x, p.y + thk(p.x))));
+  const runs: Vec[][] = [];
+  { let run: Vec[] = []; const st = Math.max(0, vis.indexOf(false)); for (let k = 0; k <= N; k++) { const i = (st + k) % N; if (vis[i]) run.push(rim[i]); else { if (run.length > 3) runs.push(run); run = []; } } if (run.length > 3) runs.push(run); }
+  const sideBand = (p: Vec) => !top(p) && inSweep(p);
+  const biscuit = fig(pen([...rim, rim[0], rim[1]].map((p) => s.P(p.x, p.y)), { width: s.w * 1.05, wobble: 0.45, taper: [0.03, 0.08], color: s.o.color, seed: s.n() }));
+  const edge = fig(...runs.flatMap((run) => {
+    const lo = run.filter((_, i) => i % 3 === 0 || i === run.length - 1).map((p) => v(p.x, p.y + thk(p.x) + R.range(-0.25, 0.25)));
+    const ends = [run[0], run[run.length - 1]].filter((e) => !inBite(e) || true);
+    return [stroke(s, lo, { width: s.w * 0.95 }), ...ends.map((e) => stroke(s, [e, v(e.x + 0.4, e.y + thk(e.x) * 0.5), v(e.x, e.y + thk(e.x))], { width: s.w * 0.7 }))];
+  }),
   );
-  // cracks and pits in the baked surface
-  const crumbs = fig(...Array.from({ length: 7 }, () => {
-    const a = R.range(0, 6.28), r = R.range(0.2, 0.75); const p = v(Math.cos(a) * rx * r, -th / 2 + Math.sin(a) * ry * r);
-    const d = R.range(0, 6.28);
-    return stroke(s, [p, v(p.x + Math.cos(d) * 3, p.y + Math.sin(d) * 1.6), v(p.x + Math.cos(d + 0.6) * 6, p.y + Math.sin(d + 0.6) * 3)], { width: s.w * 0.45, alpha: 0.8 });
-  }));
+  const e = (p: Vec) => Math.hypot(p.x / rx, (p.y - cy) / ry);
+  const dome = (p: Vec) => { const ex = p.x / rx, ey = (p.y - cy) / ry; return Math.max(0, Math.min(1, 0.12 + 0.38 * (ex + ey) + 0.6 * Math.max(0, e(p) - 0.55) ** 1.5 * 2)); };
+  // the crumb: stippled specks and small pits, denser where the dome turns away from the light
+  const SP = (f: (p: Vec) => boolean) => (q: Vec) => f(v(q.x / s.k, q.y / s.k));
+  const pits: Stroke[] = [];
+  for (let i = 0, tries = 0; i < 46 && tries < 400; tries++) {
+    const p = v(R.range(-rx, rx), R.range(cy - ry, cy + ry));
+    if (!top(p) || e(p) > 0.92 || R() > dome(p) + 0.25) continue;
+    i++;
+    const r = R.range(0.5, 1.1);
+    pits.push(stroke(s, [v(p.x - r, p.y), v(p.x - r * 0.2, p.y + r * 0.55), v(p.x + r, p.y + 0.1)], { width: s.w * 0.45, alpha: 0.85 }));
+  }
+  const texture = fig(
+    // stipple() samples its tone through its own random stream, so it is deterministic per seed
+    ...stippleIn(s, and(top, (p) => !inBite(p)), [-rx - 3, cy - ry - 3, 2 * rx + 6, 2 * ry + 6], { tone: (p) => 0.08 + dome(p) * 0.92, count: 420 }),
+    ...pits,
+  );
+  void SP;
+  const shade = fig(
+    shadeIn(s, and(sideBand, (p) => !(o.bite && Math.hypot((p.x - bc.x) / (br + 1), (p.y - bc.y - th / 2) / (br * 0.62 + th)) < 1)), [-rx - 3, cy - 2, 2 * rx + 6, ry + th + 6], { tone: (p) => Math.min(1, 0.45 + p.x / 70 + 0.15), spacing: 1.1, angle: Math.PI / 2 - 0.12 }),
+    shadeIn(s, and(top, (p) => e(p) > 0.78 && p.x / rx + (p.y - cy) / ry > 0.35), [-rx - 3, cy - ry - 3, 2 * rx + 6, 2 * ry + 6], { tone: (p) => Math.min(0.9, (e(p) - 0.76) * 4.5), spacing: 1.15, angle: 0.95 }),
+  );
+  // cracks: jagged lines wandering over the dome, each with a darker lower-right lip
+  const crackPts: Vec[] = [];
+  const cracks: Stroke[] = [];
+  const peek: Vec[] = [];
+  for (let k = 0; k < 6; k++) {
+    let p = v(R.range(-rx * 0.55, rx * 0.55), cy + R.range(-ry * 0.5, ry * 0.5));
+    let ang = R.range(0, Math.PI * 2);
+    const path = [p];
+    const steps = 4 + Math.floor(R() * 4);
+    for (let i = 0; i < steps; i++) {
+      ang += R.range(-0.55, 0.55);
+      const q = v(p.x + Math.cos(ang) * R.range(3.5, 6), p.y + Math.sin(ang) * R.range(2.2, 3.8));
+      if (e(q) > 0.86 || inBite(q)) break;
+      path.push(q); p = q;
+    }
+    if (path.length < 3) continue;
+    // break each run into short jagged steps
+    const jagged: Vec[] = [path[0]];
+    for (let i = 1; i < path.length; i++) { const a0 = path[i - 1], b0 = path[i]; const nx = -(b0.y - a0.y), ny = b0.x - a0.x; const l = Math.hypot(nx, ny) || 1; for (let t = 1; t <= 3; t++) { const j = t < 3 ? R.range(-0.7, 0.7) : 0; jagged.push(v(a0.x + ((b0.x - a0.x) * t) / 3 + (nx / l) * j, a0.y + ((b0.y - a0.y) * t) / 3 + (ny / l) * j)); } }
+    path.splice(0, path.length, ...jagged);
+    crackPts.push(...path);
+    // the crack opens in the middle and closes at its ends: a thin dark wedge, its upper lip drawn hard
+    const wd = (i: number) => 0.9 * Math.sin((Math.PI * i) / (path.length - 1)) ** 0.7 + 0.1;
+    const lower = path.map((q, i) => v(q.x + wd(i) * 0.35, q.y + wd(i)));
+    const gap = [...path, ...lower.slice().reverse()];
+    cracks.push(poly(s, path, { width: s.w * 0.65 }));
+    cracks.push(poly(s, lower, { width: s.w * 0.35, alpha: 0.8 }));
+    cracks.push(...shadeIn(s, insidePoly(gap), [Math.min(...gap.map((q) => q.x)) - 1, Math.min(...gap.map((q) => q.y)) - 1, 40, 30], { tone: 1, spacing: 0.45, angle: 1.3 }).strokes);
+    const m = path[Math.floor(path.length / 2)];
+    const ba = ang + (R() < 0.5 ? 1 : -1) * R.range(0.8, 1.4);
+    const bq = v(m.x + Math.cos(ba) * 3.5, m.y + Math.sin(ba) * 2.2);
+    if (!inBite(bq) && e(bq) < 0.86) cracks.push(poly(s, [m, v((m.x + bq.x) / 2 + 0.4, (m.y + bq.y) / 2), bq], { width: s.w * 0.4 }));
+    if (k % 3 === 1) peek.push(path[1]);
+  }
+  // the bite: its back wall shows the porous inside of the cookie
+  const insideStrokes: Stroke[] = [];
+  if (o.bite) {
+    const wall = (p: Vec) => sideBand(p) && Math.hypot((p.x - bc.x) / (br + 1.5), (p.y - bc.y - th / 2) / (br * 0.62 + th)) < 1;
+    insideStrokes.push(...stippleIn(s, wall, [bc.x - br - 2, bc.y - br, 2 * br + 4, 2 * br + th], { tone: () => 0.9, count: 200 }));
+    for (let i = 0, t = 0; i < 20 && t < 500; t++) { const p = v(R.range(bc.x - br, bc.x + br), R.range(bc.y - br * 0.7, bc.y + th + 2)); if (!wall(p)) continue; i++; const r = R.range(0.5, 1.1); insideStrokes.push(ellipse(s, p, r, r * 0.7, { width: s.w * 0.4 })); }
+  }
+  const inside = fig(...insideStrokes);
+  // chips: chunky dark lumps sunk into the dough, only their tops above the surface
   const chipList: Stroke[] = [];
   const placed: Vec[] = [];
-  for (let tries = 0; placed.length < 9 && tries < 200; tries++) {
-    const a = R.range(0, 6.28), r = Math.sqrt(R()) * 0.8; const p = v(Math.cos(a) * rx * r, -th / 2 + Math.sin(a) * ry * r);
-    if (!top(p) || placed.some((q) => Math.hypot(q.x - p.x, (q.y - p.y) * 1.4) < 15)) continue;
+  const chip = (p: Vec, cr: number, sunk: number, rotA: number) => {
+    const n = 6 + Math.floor(R() * 3);
+    const angs = Array.from({ length: n }, (_, i) => (i / n) * Math.PI * 2 + R.range(-0.25, 0.25) + rotA);
+    const ctrl = angs.map((a) => { const k = R.range(0.72, 1.12); return v(p.x + Math.cos(a) * cr * k, p.y + Math.sin(a) * cr * 0.78 * k); });
+    const shape = spline([...ctrl, ctrl[0]], 0.4);
+    // the dough rises round the chip: its lip is a shallow arch across the lower part
+    const lipY = (x: number) => p.y + cr * 0.78 * (1 - 2 * sunk) - 0.8 * Math.cos(((x - p.x) / cr) * 1.2);
+    const visible = clipBelow(shape, lipY);
+    if (visible.length < 4) return;
+    const minX = Math.min(...visible.map((q) => q.x)), maxX = Math.max(...visible.map((q) => q.x));
+    const onLip = (q: Vec) => Math.abs(q.y - lipY(q.x)) < 0.08;
+    // exposed outline: the run of the clipped shape that is not on the lip
+    let st = visible.findIndex((q, i) => onLip(visible[(i + visible.length - 1) % visible.length]) && !onLip(q));
+    if (st < 0) st = 0;
+    const run: Vec[] = [];
+    for (let k = 0; k < visible.length; k++) { const q = visible[(st + k) % visible.length]; run.push(q); if (k > 0 && onLip(q)) break; }
+    const pre = visible[(st + visible.length - 1) % visible.length];
+    chipList.push(pen([pre, ...run].map((q) => s.P(q.x, q.y)), { width: s.w * 0.8, wobble: 0.3, taper: [0.05, 0.1], color: s.o.color, seed: s.n() }));
+    chipList.push(stroke(s, Array.from({ length: 7 }, (_, i) => { const x = minX - 1.8 + ((maxX - minX + 3.6) * i) / 6; return v(x, lipY(x) + 0.2 + (i === 0 || i === 6 ? 0.7 : 0)); }), { width: s.w * 0.6 }));
+    const hl = (q: Vec) => Math.hypot(q.x - (p.x - cr * 0.35), q.y - (p.y - cr * 0.4)) < cr * 0.28;
+    chipList.push(...shadeIn(s, and(insidePoly(visible), not(hl)), [p.x - cr * 1.3, p.y - cr * 1.1, cr * 2.6, cr * 2.2], { tone: 1, spacing: 0.5, cross: true, angle: 0.7 }).strokes);
+    chipList.push(...shadeIn(s, and(insidePoly(visible), hl), [p.x - cr * 1.3, p.y - cr * 1.1, cr * 2.6, cr * 2.2], { tone: 0.6, spacing: 0.9, angle: 0.7 }).strokes);
+  };
+  for (let tries = 0; placed.length < 10 && tries < 500; tries++) {
+    const a = R.range(0, 6.28), r = Math.sqrt(R()) * 0.78; const p = v(Math.cos(a) * rx * r, cy + Math.sin(a) * ry * r);
+    if (!top(p) || inBite(p) || placed.some((q) => Math.hypot(q.x - p.x, (q.y - p.y) * 1.4) < 13.5) || crackPts.some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 5)) continue;
     placed.push(p);
-    const cr = R.range(3.4, 4.8);
-    const chip = Array.from({ length: 7 }, (_, i) => { const b = (i / 7) * Math.PI * 2 + R.range(-0.2, 0.2); const k = R.range(0.75, 1.1); return v(p.x + Math.cos(b) * cr * k, p.y + Math.sin(b) * cr * 0.65 * k); });
-    chipList.push(closedStroke(s, chip, { width: s.w * 0.7 }));
-    chipList.push(...shadeIn(s, insidePoly(chip), [p.x - cr - 1, p.y - cr, 2 * cr + 2, 2 * cr], { tone: 1, spacing: 0.7, cross: true }).strokes);
+    chip(p, R.range(3.6, 6.4), R.range(0.12, 0.45), R.range(0, 6));
   }
+  // small chips peeking out of cracks
+  for (const p of peek) chip(v(p.x + 0.6, p.y + 0.4), R.range(2.0, 2.8), 0.55, R.range(0, 6));
+  // one chunk breaking through the side near the front
+  const sx = R.range(-18, -6), sy = cy + ry * Math.sqrt(1 - (sx / rx) ** 2) * lump(Math.acos(sx / rx)) + thk(sx) * 0.45;
+  const sideChip = spline([...Array.from({ length: 7 }, (_, i) => { const a = (i / 7) * Math.PI * 2 + R.range(-0.2, 0.2); const k = R.range(0.75, 1.1); return v(sx + Math.cos(a) * 3.6 * k, sy + Math.sin(a) * 2.6 * k); })].flatMap((q, i, arr) => (i === arr.length - 1 ? [q, arr[0]] : [q])), 0.4);
+  chipList.push(closedStroke(s, sideChip.filter((_, i) => i % 3 === 0), { width: s.w * 0.7 }), ...shadeIn(s, insidePoly(sideChip), [sx - 4, sy - 3, 8, 6], { tone: 1, spacing: 0.55, cross: true }).strokes);
   const chips = fig(...chipList);
-  return place(c, { biscuit, edge, shade, crumbs, chips });
+  // cast shadow on the table, to the lower right, and loose crumbs
+  const foot = (p: Vec) => top(p) || sideBand(p);
+  const shadow = shadeIn(s, and(insideEllipse(v(8, cy + ry + th - 3), rx - 2, ry * 0.42), not(foot)), [-rx, cy, 2 * rx + 12, ry + th + 12], { angle: 0.12, spacing: 1.0, tone: (p) => Math.max(0, 1 - Math.hypot((p.x - 8) / (rx - 2), (p.y - cy - ry - th + 3) / (ry * 0.42)) ** 3) });
+  const crumbList: Stroke[] = [];
+  const spots = [v(-rx - 6, cy + ry * 0.7), v(rx * 0.2, cy + ry + th + 5), v(rx * 0.55, cy + ry + th + 3), v(-rx * 0.6, cy + ry + th + 4), ...(o.bite ? [v(bc.x - br * 0.2, cy + ry + th + 4), v(bc.x + br * 0.45, cy + ry + th + 1.5), v(bc.x + br * 0.15, cy + ry + th + 8)] : [])];
+  for (const q of spots) {
+    const r = R.range(1.0, 1.9);
+    const sh = Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * Math.PI * 2 + R.range(-0.3, 0.3); const k = R.range(0.7, 1.1); return v(q.x + Math.cos(a) * r * k, q.y + Math.sin(a) * r * 0.75 * k); });
+    crumbList.push(poly(s, sh, { width: s.w * 0.5 }, true), ...shadeIn(s, and(insidePoly(sh), (p) => p.x + p.y > q.x + q.y - 0.3), [q.x - r, q.y - r, 2 * r, 2 * r], { tone: 0.9, spacing: 0.5 }).strokes);
+    for (let j = 0; j < 2; j++) crumbList.push(...blot(s, v(q.x + R.range(-4, 4), q.y + R.range(-1, 2)), R.range(0.3, 0.5)));
+  }
+  const crumbs = fig(...crumbList);
+  return place(c, { shadow, biscuit, edge, texture, shade, cracks: fig(...cracks), inside, chips, crumbs });
 });
+
+/** Stippled specks inside a design-unit region; tone(p) is the chance a candidate speck is kept. */
+function stippleIn(s: Kit, inside: (p: Vec) => boolean, bbox: [number, number, number, number], o: { tone: (p: Vec) => number; count: number }) {
+  const R = s.R.fork(77);
+  const out: Stroke[] = [];
+  const [x, y, w, h] = bbox;
+  for (let i = 0; i < o.count * 5 && out.length < o.count; i++) {
+    const p = v(x + R() * w, y + R() * h);
+    if (!inside(p) || R() > o.tone(p)) continue;
+    const a = R() * 6.28, l = R.range(0.35, 0.9);
+    out.push(pen([s.P(p.x, p.y), s.P(p.x + Math.cos(a) * l, p.y + Math.sin(a) * l)], { width: Math.max(1, s.w * 0.42), wobble: 0, taper: [0, 0], blot: 0, color: s.o.color, alpha: 0.85, seed: s.n() }));
+  }
+  return out;
+}
 
 /**
  * A dog's bone-shaped treat, lying flat and turned a little, with visible
