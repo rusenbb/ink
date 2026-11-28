@@ -1,10 +1,11 @@
 // Full-bleed ink cover from an own photo: the photo is cut to the frame (no paper margin,
 // no vignette) and drawn edge to edge. Pair with `tools/photo_wash.py --full` for color.
-//   node --experimental-strip-types --no-warnings tools/photo_cover.ts <photo.jpg> <out.png> [--size 1920x1080] [--focus 0.5,0.5] [--gamma 1.9] [--levels 0.02,0.995] [--edge 0.035] [--seed 7]
+//   node --experimental-strip-types --no-warnings tools/photo_cover.ts <photo.jpg> <out.png> [--size 1920x1080] [--focus 0.5,0.5] [--gamma 1.9] [--levels 0.02,0.995] [--edge 0.05] [--seed 7]
 // --focus is the point of the photo (0..1) kept at the centre of the crop, as far as the edges allow.
-// --edge: the hatching stops short of the frame by a ragged, random amount (up to this fraction of
-//   the width), so the edges read as a drawing, not a cut photo; in places it runs to the edge.
-//   0 = straight to the edge. The same ragged edge is written as <out>-edge.png for the wash.
+// --edge: the drawing stops short of the frame all the way round, along a wavy, random line
+//   (from a quarter of this fraction of the width to one and a half times it), so the edges read as a drawing,
+//   not a cut photo. It never touches the frame and has no straight stretch. 0 = straight to the
+//   edge. The same edge is written as <out>-edge.png; photo_wash.py --full makes it the alpha.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,7 +19,7 @@ const opt = (k: string, d: string) => { const i = args.indexOf(`--${k}`); return
 const [W, H] = opt("size", "1920x1080").split("x").map(Number);
 const [fx, fy] = opt("focus", "0.5,0.5").split(",").map(Number);
 const gamma = Number(opt("gamma", "1.9"));
-const edge = Number(opt("edge", "0.035"));
+const edge = Number(opt("edge", "0.05"));
 const seed = Number(opt("seed", "7"));
 
 /** Smooth random field on the tone grid: a few octaves of interpolated value noise, 0..1. */
@@ -45,12 +46,13 @@ function raggedEdge(t: Tone): Float32Array {
   const m = new Float32Array(t.w * t.h).fill(1);
   if (edge <= 0) return m;
   const n = field(t.w, t.h, rng(seed), [7, 19, 47]);
-  const depth = edge * t.w, soft = 0.02 * t.w;
+  const depth = edge * t.w, soft = 0.012 * t.w;
   for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) {
     const i = y * t.w + x;
     const d = Math.min(x, t.w - 1 - x, y, t.h - 1 - y);
-    // noise below ~0.4 lets the drawing run out to the frame there
-    const reach = depth * ((n[i] - 0.55) / 0.45) * 1.5; // < 0: the drawing runs off the edge here
+    // always inside the frame (a quarter of the depth at least), going in and out at random along
+    // every side, sometimes deep, so no stretch of the edge is straight
+    const reach = depth * (0.25 + 1.25 * Math.min(1, Math.max(0, (n[i] - 0.3) / 0.5)));
     m[i] = Math.min(1, Math.max(0, (d - reach) / soft));
   }
   return m;

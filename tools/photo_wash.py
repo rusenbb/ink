@@ -26,6 +26,26 @@ def blotch(h, w, seed, scales=(9, 23, 57)):
     f /= t
     return (f - f.min()) / (f.max() - f.min() + 1e-6)
 
+def one_piece(edge):
+    """The drawing's outline as alpha: one solid piece (largest part, holes filled), never touching
+    the frame, with a soft anti-aliased wavy edge. No stray islands outside it, no holes inside."""
+    h, w = edge.shape
+    m = (edge > 0.5).astype(np.uint8)
+    m[0, :] = m[-1, :] = m[:, 0] = m[:, -1] = 0
+    # cut thin necks and specks, so nothing hangs on by a thread
+    r = max(3, round(0.007 * w)) | 1
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (r, r)))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(m, 8)
+    if n > 1:
+        m = (lab == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))).astype(np.uint8)
+    # fill holes: everything not reachable from the frame's border is inside
+    flood = m.copy(); mask = np.zeros((h + 2, w + 2), np.uint8)
+    cv2.floodFill(flood, mask, (0, 0), 1)
+    m = m | (1 - flood)
+    a = cv2.GaussianBlur(m.astype(np.float32), (0, 0), 1.2)
+    a[:2, :] = a[-2:, :] = 0; a[:, :2] = a[:, -2:] = 0
+    return a
+
 if sys.argv[1] == "--full":
     cover, photo, out = sys.argv[2:5]
     W = cv2.imread(cover).astype(np.float32)/255
@@ -37,18 +57,13 @@ if sys.argv[1] == "--full":
     ep = cover.replace(".png", "-edge.png")
     try: edge = cv2.resize(cv2.imread(ep, cv2.IMREAD_GRAYSCALE), (w, h)).astype(np.float32)/255
     except Exception: edge = np.ones((h, w), np.float32)
-    n = blotch(h, w, 11)
-    wet = cv2.GaussianBlur(edge, (0, 0), 0.004 * w) + (n - 0.5) * 0.5
-    reach = np.clip((wet - 0.3) / 0.15, 0, 1)
-    # uneven pigment: pools and thin spots, plus a fine grain
+    alpha = one_piece(edge)
+    # uneven pigment: pools and thin spots, plus a fine grain; the wash fills the whole drawing
     grain = cv2.GaussianBlur(np.random.default_rng(5).random((h, w)).astype(np.float32), (0, 0), 1.2)
-    a = (0.38 + 0.3 * blotch(h, w, 23, (6, 17, 41)) + 0.12 * (grain - 0.5)) * reach
+    a = (0.38 + 0.3 * blotch(h, w, 23, (6, 17, 41)) + 0.12 * (grain - 0.5))
     a = a[..., None]
     res = np.clip(W*((1-a) + a*(c/paper)),0,1)
-    # outside the ragged edge there is no paper: transparent, so the page shows through
-    luma = W.mean(2); ink = np.clip((paper.mean() - luma) / 0.25, 0, 1)
-    alpha = np.maximum(reach, ink * cv2.GaussianBlur(edge, (0, 0), 0.01 * w).clip(0, 1) ** 0.5)
-    alpha = np.maximum(alpha, (edge > 0.999).astype(np.float32))
+    # outside the wavy edge there is no paper: transparent, so the page shows through
     rgba = np.dstack([res, alpha])
     cv2.imwrite(out,(rgba*255).astype(np.uint8))
     sys.exit()
