@@ -45,7 +45,12 @@ if sys.argv[1] == "--full":
     a = (0.38 + 0.3 * blotch(h, w, 23, (6, 17, 41)) + 0.12 * (grain - 0.5)) * reach
     a = a[..., None]
     res = np.clip(W*((1-a) + a*(c/paper)),0,1)
-    cv2.imwrite(out,(res*255).astype(np.uint8))
+    # outside the ragged edge there is no paper: transparent, so the page shows through
+    luma = W.mean(2); ink = np.clip((paper.mean() - luma) / 0.25, 0, 1)
+    alpha = np.maximum(reach, ink * cv2.GaussianBlur(edge, (0, 0), 0.01 * w).clip(0, 1) ** 0.5)
+    alpha = np.maximum(alpha, (edge > 0.999).astype(np.float32))
+    rgba = np.dstack([res, alpha])
+    cv2.imwrite(out,(rgba*255).astype(np.uint8))
     sys.exit()
 
 wide, photo, out = sys.argv[1:4]
