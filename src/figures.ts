@@ -8,7 +8,7 @@ import { node } from "./components.ts";
 import { cachedTone, loadTone, portrait, type PortraitOpts, type Portrait } from "./portrait.ts";
 import { rng } from "./rng.ts";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pen } from "./stroke.ts";
 import { palette } from "./style.ts";
 
@@ -294,6 +294,8 @@ export type PersonEntry = {
   file: string; name: string; years: string; group?: string;
   author?: string; license?: string; licenseUrl?: string; page?: string;
   opts?: PortraitOpts;
+  /** Long side (px) the photo is read at; more = finer detail, slower. Default 900. */
+  maxSize?: number;
 };
 
 /** The data folder: $INK_DATA, else the sample that ships with the library. */
@@ -308,20 +310,21 @@ export function people(): Record<string, PersonEntry> {
 const resolvePerson = (who: string) => {
   const e = people()[who];
   const path = e ? join(dataDir(), "people", e.file) : who;
-  const m = path.replace(/\.[a-z]+$/i, ".mask.png");
-  return { e, path, mask: existsSync(m) ? m : null };
+  // people/<key>/photo.jpg + mask.png, or the older flat people/<key>.jpg + <key>.mask.png
+  const m = [path.replace(/\.[a-z]+$/i, ".mask.png"), join(dirname(path), "mask.png")].find((f) => f !== path && existsSync(f));
+  return { e, path, mask: m ?? null };
 };
 
 /** Load the photos a later personSync() call will need (images decode asynchronously). */
 export async function preloadPerson(who: string) {
   const r = resolvePerson(who);
-  await loadTone(r.path);
-  if (r.mask) await loadTone(r.mask);
+  await loadTone(r.path, { maxSize: r.e?.maxSize });
+  if (r.mask) await loadTone(r.mask, { maxSize: r.e?.maxSize });
 }
 
 const personOpts = (who: string, o: PortraitOpts): [string, PortraitOpts] => {
   const r = resolvePerson(who);
-  const mask = r.mask ? cachedTone(r.mask) : undefined;
+  const mask = r.mask ? cachedTone(r.mask, { maxSize: r.e?.maxSize }) : undefined;
   // with a cut-out, the vignette only has to fade the shoulders out
   const vignette = mask ? { cy: 0.45, rx: 0.6, ry: 0.56, soft: 0.2 } : undefined;
   return [r.path, { ...(vignette ? { vignette } : {}), ...(r.e?.opts ?? {}), ...(mask ? { mask } : {}), ...o }];
@@ -339,7 +342,7 @@ export async function person(who: string, o: PortraitOpts = {}): Promise<Portrai
 /** person() for code that cannot await; call preloadPerson(who) first. */
 export function personSync(who: string, o: PortraitOpts = {}): Portrait {
   const [path, opts] = personOpts(who, o);
-  return portrait(cachedTone(path), opts);
+  return portrait(cachedTone(path, { maxSize: people()[who]?.maxSize }), opts);
 }
 
 // ---------------------------------------------------------------- logos
