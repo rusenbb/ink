@@ -1,7 +1,7 @@
 // Transform one drawing into another, stroke by stroke (Manim's Transform).
 // Both sides are flattened to scene-space strokes, resampled, and blended.
 import { type Anim, ease } from "./anim.ts";
-import { Figure, Group, Node, type RenderCtx, type Tint, mixColor, tintOf } from "./node.ts";
+import { Figure, Group, Node, type RenderCtx, type Tint, inkColor, mixColor, tintOf } from "./node.ts";
 import { type Mat, type Stroke, I, matMul, matScale, renderStroke, resample } from "./stroke.ts";
 import type { Pt } from "./geom.ts";
 
@@ -105,7 +105,7 @@ export class Morph extends Node {
       if (!a || !b) continue;
       const pts: Pt[] = a.pts.map((p, j) => ({ x: p.x + (b.pts[j].x - p.x) * t, y: p.y + (b.pts[j].y - p.y) * t, p: p.p + (b.pts[j].p - p.p) * t }));
       const c = mixColor(a.color, { c: b.color, a: t });
-      renderStroke(rc.ctx, { pts, width: a.width + (b.width - a.width) * t, color: mixColor(c, col), alpha: a.alpha + (b.alpha - a.alpha) * t }, m, 1, op);
+      renderStroke(rc.ctx, { pts, width: a.width + (b.width - a.width) * t, color: inkColor(rc, c, col), alpha: a.alpha + (b.alpha - a.alpha) * t }, m, 1, op, 1, rc.pen);
     }
   }
 }

@@ -3,6 +3,7 @@
 import { type Pt, type Vec, arcLengths, clamp, dist, norm, perp, sub } from "./geom.ts";
 import { rng, tremor } from "./rng.ts";
 import { palette } from "./style.ts";
+import { type PenPt, type PenSpec, paint, penOf, strokeSeed } from "./pens.ts";
 
 export type Stroke = {
   pts: Pt[];
@@ -104,14 +105,14 @@ export const matScale = (m: Mat) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]
 type Ctx = {
   beginPath(): void; moveTo(x: number, y: number): void; lineTo(x: number, y: number): void;
   arc(x: number, y: number, r: number, a: number, b: number): void; closePath(): void; fill(): void;
-  fillStyle: unknown; globalAlpha: number;
+  fillStyle: unknown; globalAlpha: number; [k: string]: any;
 };
 
 /**
- * Draw `s` through matrix `m`, up to `progress` of its length.
- * `widthScale` lets the caller thin far-away 3D strokes.
+ * Draw `s` through matrix `m`, up to `progress` of its length, with `pen`
+ * (default: the fountain pen). `widthScale` lets the caller thin far-away 3D strokes.
  */
-export function renderStroke(ctx: Ctx, s: Stroke, m: Mat, progress = 1, opacity = 1, widthScale = 1) {
+export function renderStroke(ctx: Ctx, s: Stroke, m: Mat, progress = 1, opacity = 1, widthScale = 1, pen?: PenSpec | null) {
   if (progress <= 0 || opacity <= 0 || s.pts.length < 2) return;
   const k = matScale(m) * widthScale;
   const P = s.pts;
@@ -127,39 +128,14 @@ export function renderStroke(ctx: Ctx, s: Stroke, m: Mat, progress = 1, opacity 
     end = i - 1;
     tail = { x: P[i - 1].x + (P[i].x - P[i - 1].x) * t, y: P[i - 1].y + (P[i].y - P[i - 1].y) * t, p: P[i - 1].p };
   }
-  const pts: { x: number; y: number; w: number }[] = [];
+  const pts: PenPt[] = [];
   const push = (p: Pt) => {
     const x = m[0] * p.x + m[2] * p.y + m[4];
     const y = m[1] * p.x + m[3] * p.y + m[5];
-    pts.push({ x, y, w: Math.max(0.28, (s.width * p.p * k) / 2) });
+    pts.push({ x, y, w: Math.max(0.28, (s.width * p.p * k) / 2), p: p.p });
   };
   for (let i = 0; i <= end; i++) push(P[i]);
   if (tail) push(tail);
   if (pts.length < 2) return;
-  const left: { x: number; y: number }[] = [];
-  const right: { x: number; y: number }[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-    let dx = b.x - a.x, dy = b.y - a.y;
-    const l = Math.hypot(dx, dy) || 1;
-    dx /= l; dy /= l;
-    const w = pts[i].w;
-    left.push({ x: pts[i].x - dy * w, y: pts[i].y + dx * w });
-    right.push({ x: pts[i].x + dy * w, y: pts[i].y - dx * w });
-  }
-  ctx.globalAlpha = s.alpha * opacity;
-  ctx.fillStyle = s.color;
-  ctx.beginPath();
-  ctx.moveTo(left[0].x, left[0].y);
-  for (let i = 1; i < left.length; i++) ctx.lineTo(left[i].x, left[i].y);
-  for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i].x, right[i].y);
-  ctx.closePath();
-  ctx.fill();
-  // round caps
-  for (const q of [pts[0], pts[pts.length - 1]]) {
-    if (q.w < 0.6) continue;
-    ctx.beginPath();
-    ctx.arc(q.x, q.y, q.w, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  paint(penOf(pen), { ctx, pts, full: P.length, base: s.width * k, color: s.color, alpha: s.alpha * opacity, seed: strokeSeed(P[0].x, P[0].y, P.length), k: matScale(m) });
 }

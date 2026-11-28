@@ -3,7 +3,7 @@
 // and what's left is inked with the same pen as everything else.
 // Far lines get thinner, so depth reads the way it does in an engraving.
 import { type Vec, polar, rot, sub, norm, add, mul } from "./geom.ts";
-import { Node, type RenderCtx, type Tint, mixColor, tintOf } from "./node.ts";
+import { Node, type RenderCtx, type Tint, inkColor, tintOf } from "./node.ts";
 import { type Mat, matMul, pen, renderStroke } from "./stroke.ts";
 import type { Camera } from "./camera.ts";
 import { palette } from "./style.ts";
@@ -63,7 +63,7 @@ export class Figure3D extends Node {
       budget -= lens[i] + lift;
       const prog = d >= 1 ? 1 : Math.min(1, (share * (lens[i] + lift)) / Math.max(1e-6, lens[i]));
       const pp = L.pts.map(P);
-      const c = mixColor(L.color ?? palette.ink, col);
+      const c = inkColor(rc, L.color ?? palette.ink, col);
       const alpha = (L.alpha ?? 0.92);
       if (L.dot) {
         const q = pp[0];
@@ -92,7 +92,7 @@ export class Figure3D extends Node {
         const fAvg = r.reduce((a, q) => a + q.f, 0) / r.length;
         const depthW = Math.pow(fAvg / f0, 1.4);
         const s = pen(r, { seed: (L.seed ?? i * 17 + 3), width: (L.width ?? 1.4) * depthW, color: c, alpha, wobble: 0.25, taper: [0.02, 0.06], blot: 0 });
-        renderStroke(rc.ctx, s, m, 1, op);
+        renderStroke(rc.ctx, s, m, 1, op, 1, rc.pen);
       }
       if (L.arrow && prog >= 1 && pp.length > 1) {
         const end = pp[pp.length - 1], prev = pp[Math.max(0, pp.length - 4)];
@@ -101,7 +101,7 @@ export class Figure3D extends Node {
         for (const sgn of [1, -1]) {
           const dd = rot(mul(t, -1), sgn * 0.45);
           const s = pen([end, add(end, mul(dd, h))], { seed: i * 31 + sgn, width: (L.width ?? 1.4) * 0.9, color: c, alpha, wobble: 0, taper: [0, 0.5], blot: 0 });
-          renderStroke(rc.ctx, s, m, 1, op);
+          renderStroke(rc.ctx, s, m, 1, op, 1, rc.pen);
         }
       }
     }

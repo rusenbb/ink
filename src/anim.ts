@@ -2,6 +2,8 @@
 // so any frame can be rendered on its own (seek, snapshot, undo all work).
 import type { Node, State } from "./node.ts";
 import type { Camera } from "./camera.ts";
+import type { PenSpec } from "./pens.ts";
+import type { Inks, Look } from "./style.ts";
 import { type Vec, arcLengths } from "./geom.ts";
 
 export type Ease = (t: number) => number;
@@ -123,6 +125,25 @@ export function cameraTo(cam: Camera, to: Partial<Camera["base"]>, o: Opts = {})
       const s = cam.state as Record<string, number>;
       for (const [k, v] of Object.entries(to)) if (typeof v === "number") s[k] = s[k] + (v - s[k]) * p;
     },
+  };
+}
+
+/**
+ * Change a node's pen, cross-fading from the one it has (its own, its parent's
+ * or the scene's) to `pen`: a fountain-pen drawing becomes a watercolour.
+ */
+export function repen(n: Node, pen: PenSpec | null, o: Opts = {}): Anim {
+  return {
+    kind: "repen", targets: [n], duration: o.duration ?? 1.2, ease: o.ease ?? ease.smooth,
+    apply: (p) => { const st = n.state; st.penFrom = st.pen; st.pen = pen; st.penMix = p; },
+  };
+}
+
+/** Re-ink the whole video in another palette (paper too), blending smoothly. */
+export function paletteTo(s: { look: Look }, palette: string | Inks, o: Opts = {}): Anim {
+  return {
+    kind: "palette", targets: [], duration: o.duration ?? 2, ease: o.ease ?? ease.smooth,
+    apply: (p) => { const st = s.look.state; s.look.state = { palette, from: st.palette, mix: p }; },
   };
 }
 

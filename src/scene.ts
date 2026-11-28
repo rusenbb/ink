@@ -8,7 +8,8 @@ import { type Anim } from "./anim.ts";
 import { Camera } from "./camera.ts";
 import { type Node, type RenderCtx } from "./node.ts";
 import { inkTooth, paper } from "./paper.ts";
-import { palette } from "./style.ts";
+import { type Inks, Look, palette } from "./style.ts";
+import type { PenSpec } from "./pens.ts";
 
 type Step =
   | { kind: "play"; anims: Anim[]; duration?: number }
@@ -18,7 +19,13 @@ type Step =
 
 type Scheduled = { anim: Anim; start: number; duration: number };
 
-export type SceneOpts = { width?: number; height?: number; fps?: number; paper?: string | null; seed?: number };
+export type SceneOpts = {
+  width?: number; height?: number; fps?: number; paper?: string | null; seed?: number;
+  /** Default pen for every stroke: "fountain" (default), "brush", "pencil", "charcoal", "ballpoint", "watercolor", "felt". */
+  pen?: PenSpec;
+  /** Whole-video palette (palettes in style.ts): "classic", "indigo", "sanguine", ... */
+  palette?: string | Inks;
+};
 
 export class Scene {
   width: number;
@@ -27,6 +34,9 @@ export class Scene {
   paperColor: string | null;
   seed: number;
   camera: Camera;
+  /** Palette in effect, animatable with paletteTo(). */
+  look: Look;
+  pen: PenSpec | undefined;
   steps: Step[] = [];
   redoStack: Step[] = [];
 
@@ -37,6 +47,8 @@ export class Scene {
     this.paperColor = o.paper === undefined ? palette.paper : o.paper;
     this.seed = o.seed ?? 3;
     this.camera = new Camera(this.width, this.height);
+    this.look = new Look(o.palette ?? "classic");
+    this.pen = o.pen;
   }
 
   // ---- building -------------------------------------------------------
@@ -112,6 +124,7 @@ export class Scene {
     for (const n of appear.keys()) { let r: Node = n; while (r.parent) r = r.parent; roots.add(r); }
     for (const r of roots) r.reset();
     this.camera.reset();
+    this.look.reset();
     for (const s of sched) {
       if (s.start > time) continue;
       const p = s.duration > 0 ? Math.min(1, (time - s.start) / s.duration) : 1;
@@ -134,7 +147,7 @@ export class Scene {
 
   /** Render the frame at `time` (default: the end) at output width W. */
   frame(time = this.duration, W = this.width, transparent = false): Canvas {
-    const H = Math.round((W * this.height) / this.width);
+    const H = 2 * Math.round((W * this.height) / this.width / 2);
     let c = this.canvases.get(W);
     if (!c) { c = { out: createCanvas(W, H), ink: createCanvas(W, H) }; this.canvases.set(W, c); }
     const { roots, visible } = this.stateAt(time);
@@ -142,14 +155,19 @@ export class Scene {
     ictx.setTransform(1, 0, 0, 1, 0, 0);
     ictx.globalCompositeOperation = "source-over";
     ictx.clearRect(0, 0, W, H);
-    const rc: RenderCtx = { ctx: ictx, lift: 10, visible };
+    const rc: RenderCtx = { ctx: ictx, lift: 10, visible, pen: this.pen, look: this.look };
     const cam = this.camera.matrix(W);
     const walk = (n: Node) => {
       // A node may be shown on its own even if its parent is not yet visible.
       if (visible(n) && (!n.parent || !visible(n.parent))) {
         const pm = n.parent ? n.parent.world() : [1, 0, 0, 1, 0, 0];
         const m = matMulCam(cam, pm as any);
+        // ...but it still takes its ancestors' pen
+        let pen = this.pen;
+        for (let q = n.parent; q; q = q.parent) if (q.state.pen) { pen = q.state.pen; break; }
+        rc.pen = pen;
         n.render(rc, m, 1, 1, null);
+        rc.pen = this.pen;
         return;
       }
       for (const ch of n.children()) walk(ch);
@@ -165,7 +183,15 @@ export class Scene {
     if (transparent || !this.paperColor) return c.ink;
     const octx = c.out.getContext("2d");
     octx.globalCompositeOperation = "source-over";
-    octx.drawImage(paper(W, H, this.seed, this.paperColor), 0, 0);
+    // a palette change cross-fades between the two papers (each is cached once)
+    const L = this.look, ls = L.state;
+    if (ls.from && ls.mix < 1) {
+      const [pa, pb] = L.papers(this.paperColor);
+      octx.drawImage(paper(W, H, this.seed, pa), 0, 0);
+      octx.globalAlpha = ls.mix;
+      octx.drawImage(paper(W, H, this.seed, pb), 0, 0);
+      octx.globalAlpha = 1;
+    } else octx.drawImage(paper(W, H, this.seed, L.paper(this.paperColor)), 0, 0);
     octx.globalCompositeOperation = "multiply";
     octx.drawImage(c.ink, 0, 0);
     octx.globalCompositeOperation = "source-over";
@@ -203,7 +229,7 @@ export class Scene {
   async render(path: string, o: { width?: number; fps?: number; from?: number; to?: number; tail?: number } = {}) {
     mkdirSync(dirname(path), { recursive: true });
     const W = o.width ?? this.width;
-    const H = Math.round((W * this.height) / this.width);
+    const H = 2 * Math.round((W * this.height) / this.width / 2);
     const fps = o.fps ?? this.fps;
     const from = o.from ?? 0;
     const to = (o.to ?? this.duration) + (o.tail ?? 0);

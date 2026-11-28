@@ -97,6 +97,42 @@ Long scenes: `await renderParallel(s, "out/x.mp4")` re-runs the script in one
 worker per core, each rendering its own slice of frames, and joins the slices
 without re-encoding (guard snapshots with `if (!process.env.INK_PART)`).
 
+### Pens and palettes
+
+A stroke file is just points, pressure, order and colour; the pen is chosen
+when it is rendered, so any drawing (a saved portrait too) can be redrawn with
+another pen. `src/pens.ts`:
+
+| pen | looks like |
+| --- | --- |
+| `fountain` | the default: pressure, taper, ink pooling where the nib lands |
+| `brush` | thick-thin swells, dry-brush streaks running out at the tail |
+| `pencil` | thin graphite grey, grainy, darker where it presses |
+| `charcoal` | wide, crumbly grain, a soft smudge around each line |
+| `ballpoint` | thin and even |
+| `watercolor` | wide translucent wash, soft bleeding edge, darker rim |
+| `felt` | even, round, a little translucent; overlaps darken |
+
+```ts
+const s = new Scene({ pen: "pencil", palette: "indigo" });   // defaults for the whole video
+turing.withPen("watercolor");                                 // a node and everything under it
+s.play(repen(turing, "charcoal", { duration: 1.5 }));         // cross-fade to another pen
+agent.withPen({ kind: "brush", width: 0.7, alpha: 0.9 });      // scaled pen
+s.play(paletteTo(s, "sanguine", { duration: 2 }));            // re-ink the whole video, paper too
+```
+
+Palettes (`palettes` in `style.ts`) remap the classic inks (`ink`, `sepia`,
+`faded`, `red`, `seal`, `paper`): `classic`, `indigo` (blue-black, gold accent),
+`sanguine` (red chalk, blue accent), `verdant`, `gilded`, `violet`, `graphite`.
+Other colours stay as they are. Extra inks for single strokes: `indigo navy
+blue teal green olive gold ochre sanguine violet graphite` (also by name in the
+CLI). `recolor` still blends one part smoothly to any ink.
+
+`examples/pens.ts` draws Turing with several pens side by side,
+`examples/palettes.ts` shows every palette and a video that changes palette and
+pen while it plays, `examples/acting.ts` is a 15 s acting test for the agent
+(a posable figure: its strokes are rebuilt every frame from pose numbers).
+
 ### Portraits from photos
 
 ```ts
@@ -160,7 +196,7 @@ Ops: `draw`, `add`, `fadeIn` (these create: `make` + `args` + `at`), `wait`,
 surface axes3d points3d path3d agent reflexAgent learningAgent agi
 superintelligence sandbox network person` (`surface` takes `"f": "Math.sin(x)*z"`,
 `person` takes `"who": "turing"` or a photo path).
-Colours: `ink sepia faded red` or any hex.
+Colours: `ink sepia faded red`, the extra inks (`indigo gold green ...`) or any hex.
 
 ## Video
 

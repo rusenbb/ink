@@ -4,7 +4,7 @@
 import { GlobalFonts } from "@napi-rs/canvas";
 import { fileURLToPath } from "node:url";
 import { type Mat, matMul } from "./stroke.ts";
-import { Node, type RenderCtx, type Tint, mixColor, tintOf } from "./node.ts";
+import { Node, type RenderCtx, type Tint, inkColor, tintOf } from "./node.ts";
 import { palette } from "./style.ts";
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -91,7 +91,7 @@ export class Text extends Node {
       ctx.clip();
     }
     ctx.globalAlpha = this.o.alpha * op;
-    ctx.fillStyle = mixColor(this.o.color, tintOf(st, color));
+    ctx.fillStyle = inkColor(rc, this.o.color, tintOf(st, color));
     let x = x0;
     this.runs.forEach((r, i) => {
       ctx.font = this.fontFor(r.level);
