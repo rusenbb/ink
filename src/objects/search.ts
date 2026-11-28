@@ -339,12 +339,81 @@ const PROFILES: Record<Exclude<ChessKind, "knight">, Prof> = {
   queen: { pts: [...BASE, [13, 14], [16, 12], [56, 7], [58, 7], [59, 12], [61, 12], [62, 7], [64, 7.5], [72, 11], [78, 14], [80, 14], [81, 9], [82.5, 5.5], [84, 4], ...ballPts(88, 4, -40)], rings: [3.5, 8, 59, 61] },
   king: { pts: [...BASE, [13, 14.5], [16, 12.5], [58, 7.5], [60, 7.5], [61, 12.5], [63, 12.5], [64, 7.5], [66, 8], [76, 13], [80, 13.5], [81, 10], [83, 6], [84.5, 3], [86, 2.5], [91.5, 2.5], [91.5, 7], [94.5, 7], [94.5, 2.5], [100, 2.5], [100, 0]], rings: [3.5, 8, 61, 63, 80] },
 };
-/** Knight outline (x, height), facing left, before mirroring nothing: a full silhouette. */
-const KNIGHT: [number, number][] = [
-  [-21, 0], [-21, 3.5], [-19, 5], [-19, 8], [-16.5, 9.5], [-15, 12], [-14, 14], [-17, 20], [-19, 30], [-17, 39], [-22, 45], [-29, 49], [-33, 55], [-32.5, 61],
-  [-27, 67], [-19, 73], [-13, 79], [-9, 85], [-6.5, 93], [-2, 86], [3, 84], [11, 78], [16.5, 67], [19, 53], [18.5, 38], [16, 24], [14, 14],
-  [15, 12], [16.5, 9.5], [19, 8], [19, 5], [21, 3.5], [21, 0],
+/** Knight: the turned base and collar (height, half-width), then the head contour (x, height), facing left. */
+const KNIGHT_BASE: [number, number][] = [[0, 21], [3.5, 21], [5, 19], [8, 19], [9.5, 16.5], [12, 15], [13, 17.5], [16, 17.5], [17, 15]];
+const KNIGHT_HEAD: [number, number][] = [
+  [-14.5, 17], [-16.5, 22], [-18.2, 30], [-18, 36], [-15, 40.5], [-21, 42.4], [-28, 43.8], [-35, 45.2], [-41, 46.8], [-44.2, 49.4], [-41, 51.2], [-41, 51.2],
+  [-45.6, 52.6], [-47.2, 55.6], [-46.2, 59], [-41.5, 63], [-34.5, 68.5], [-27.5, 74], [-21.5, 79.5], [-18.2, 84], [-16.6, 86.4], [-15.4, 90.5], [-12.6, 98.6], [-12.6, 98.6], [-10.4, 93.5], [-8.6, 90.2],
+  [-5, 89.5], [2, 88], [8, 84], [13, 77], [16, 67], [17.5, 55], [17.5, 43], [16.5, 31], [15.2, 22], [14.5, 17],
 ];
+
+/** A Staunton knight standing at design point b (see chessPiece). */
+function knightPiece(s: Kit, b: Vec, h: number, black: boolean, e: number) {
+  const P = (x: number, y: number) => v(b.x + x * h, b.y - y * h);
+  const W = Math.max(0.35, Math.min(1, h * 1.1));
+  const head = spline(KNIGHT_HEAD.map(([x, y]) => v(x, y)), 0.5);
+  const outlineU = [...KNIGHT_BASE.map(([y, r]) => v(-r, y)), ...head, ...[...KNIGHT_BASE].reverse().map(([y, r]) => v(r, y))];
+  const outline = [...outlineU.map((q) => P(q.x, q.y)), ...ellipsePts(P(0, 0), 21 * h, 21 * h * e, 0, Math.PI, 16).slice(1, -1)];
+  const inside = insidePoly(outline);
+  const ln = (pts: [number, number][], w = 0.5, alpha = 1) => stroke(s, pts.map(([x, y]) => P(x, y)), { width: s.w * w * W, alpha });
+  const front = (y: number, r: number, w = 0.55) => poly(s, ellipsePts(P(0, y), r * h, r * h * e, 0, Math.PI, 18), { width: s.w * w * W });
+  const detail: Stroke[] = [
+    front(3.5, 21), front(8, 19), front(13, 17.5), front(16, 17.5, 0.45),
+    // far ear, peeping behind the near one
+    ln([[-8.6, 92], [-5.6, 98.6], [-2.4, 90.6]], 0.7),
+    // near ear: inner fold
+    ln([[-13.6, 89.6], [-12.2, 95.6], [-10.4, 90.8]], 0.4, 0.8),
+    // eye: lids, pupil, and the socket under the brow
+    ln([[-27.6, 72.6], [-24.2, 75], [-20.6, 73.4]], 0.65), ln([[-27.6, 72.6], [-24, 71.1], [-20.6, 73.4]], 0.45), ...blot(s, P(-23.9, 73), Math.max(0.3, 0.9 * h)),
+    ln([[-30.5, 75.6], [-24.6, 79.2], [-18.6, 78], [-15.6, 73.4]], 0.5),
+    // nostril, mouth, muzzle plane
+    ln([[-45, 55.4], [-43.4, 57.9], [-41.2, 57.6], [-41.8, 55.8]], 0.55),
+    ln([[-41, 51.2], [-37, 50.3], [-33.6, 50.6]], 0.55),
+    ln([[-35.5, 67.5], [-39.5, 61], [-39, 54]], 0.35, 0.7),
+    // the round cheek plate and the jaw
+    ln([[-15, 41.6], [-11.2, 47.5], [-10.8, 54.5], [-14, 60.5], [-20, 63], [-26.4, 60.6], [-28.6, 56]], 0.55),
+    // throat and chest
+    ln([[-9.5, 47], [-6, 37], [-6.5, 25], [-9, 18.5]], 0.35, 0.6),
+  ];
+  // the mane: a carved ridge set inside the crest, with locks cut across it
+  const crest = spline([v(-4, 89.5), v(2, 88), v(8, 84), v(13, 77), v(16, 67), v(17.5, 55), v(17.5, 43), v(16.5, 31)], 0.5);
+  const inner = spline([v(-7.5, 87), v(-0.5, 84.4), v(5.5, 80), v(9.4, 73), v(11.8, 64), v(13, 53), v(13, 42), v(12.5, 31)], 0.5);
+  detail.push(poly(s, inner.map((q) => P(q.x, q.y)), { width: s.w * 0.55 * W }));
+  const at = (pts: Vec[], f: number) => pts[Math.min(pts.length - 1, Math.round(f * (pts.length - 1)))];
+  const locks = 13;
+  for (let i = 1; i < locks; i++) {
+    const f = i / locks, a = at(inner, f), o = at(crest, Math.min(1, f + 0.04));
+    detail.push(stroke(s, [P(a.x, a.y), P(a.x + (o.x - a.x) * 0.5 + 0.8, a.y + (o.y - a.y) * 0.5 + 1.6), P(o.x, o.y)], { width: s.w * 0.45 * W }));
+  }
+  // shading: per-height extents of the head, lit from the upper left
+  const ext = new Map<number, [number, number]>();
+  for (let y = 17; y <= 98; y += 0.5) {
+    let l = Infinity, r = -Infinity;
+    for (let x = -48; x <= 22; x += 0.4) if (inPoly(v(x, y), outlineU)) { l = Math.min(l, x); r = Math.max(r, x); }
+    ext.set(y, [l, r]);
+  }
+  const toU = (p: Vec) => v((p.x - b.x) / h, (b.y - p.y) / h);
+  const inMane = (q: Vec) => { const i = inner.findIndex((m) => m.y <= q.y); return q.y < 87 && q.y > 30 && i > 0 && q.x > inner[i].x - 0.3; };
+  const tone = (p: Vec) => {
+    const q = toU(p);
+    if (q.y < 17) { const r = Math.max(2, rAt({ pts: KNIGHT_BASE, rings: [] }, q.y)); const u = q.x / r; return black ? (u > -0.78 && u < -0.45 ? 0 : 0.8 + 0.2 * u) : clamp01(0.05 + (u + 0.1) * 1.05); }
+    const [l, r] = ext.get(Math.round(q.y * 2) / 2) ?? [-20, 20];
+    const u = (q.x - l) / Math.max(1, r - l);
+    const jaw = q.y > 39 && q.y < 49 && q.x > -42 && q.x < -9 ? clamp01(1 - Math.abs(q.y - 43.8) / 5) * 0.85 : 0;
+    const cheek = Math.hypot(q.x + 19, q.y - 52) < 10.5 ? clamp01(((q.x + 19) + (52 - q.y)) / 13) * 0.75 : 0;
+    const chin = q.y < 49.5 && q.x < -36 ? 0.6 : 0;
+    const socket = Math.hypot(q.x + 24, q.y - 76.5) < 4.2 && q.y < 77.5 ? 0.45 : 0;
+    const mane = inMane(q) ? 0.35 + 0.4 * u : 0;
+    if (black) return (u > 0.05 && u < 0.2 && q.y > 22 && q.y < 41) || (u > 0.25 && u < 0.36 && q.y > 64 && q.y < 82) || Math.hypot(q.x + 21, q.y - 57.5) < 3.2 || Math.hypot(q.x + 33, q.y - 67) < 3 ? 0 : 0.82 + 0.18 * u;
+    return clamp01(Math.max((u - 0.42) * 1.8, jaw, cheek, chin, socket, mane));
+  };
+  const xs = outline.map((p) => p.x), ys = outline.map((p) => p.y);
+  const bb: [number, number, number, number] = [Math.min(...xs), Math.min(...ys), Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+  const sp = Math.max(0.7, 1.7 * h);
+  const shade = shadeIn(s, inside, bb, { tone, spacing: black ? sp * 0.6 : sp, cross: black, curl: 0.14, angle: -Math.PI * 0.36 });
+  const lines = [poly(s, [...outline, outline[0]], { width: s.w * (h > 0.6 ? 1 : 0.85) })];
+  return { strokes: [...lines, ...detail, ...shade.strokes], outline, inside, bb };
+}
 const rAt = (p: Prof, y: number) => {
   for (let i = 1; i < p.pts.length; i++) {
     const [y0, r0] = p.pts[i - 1], [y1, r1] = p.pts[i];
@@ -366,19 +435,8 @@ function chessPiece(s: Kit, kind: ChessKind, b: Vec, h: number, black: boolean, 
   let rOf: (y: number) => number;
   const front = (y: number, r: number, o: { width?: number; alpha?: number } = {}) =>
     poly(s, ellipsePts(P(0, y), r * h, r * h * e, 0, Math.PI, 18), { width: s.w * 0.55, ...o });
-  if (kind === "knight") {
-    outline = KNIGHT.slice(1, -1).map(([x, y]) => P(x, y));
-    outline = [P(-21, 0), ...outline, P(21, 0), ...ellipsePts(P(0, 0), 21 * h, 21 * h * e, 0, Math.PI, 16).slice(1, -1)];
-    rOf = () => 18;
-    for (const y of [3.5, 8]) detail.push(front(y, rAt({ pts: BASE, rings: [] }, y)));
-    detail.push(front(12.5, 15, { alpha: 0.8 }));
-    // eye, nostril, mouth, cheek, mane
-    detail.push(...blot(s, P(-15, 70), Math.max(0.35, 1.5 * h)));
-    detail.push(stroke(s, [P(-29, 59), P(-27.5, 61), P(-26, 60)], { width: s.w * 0.45 }));
-    detail.push(seg(s, P(-32.5, 54.5), P(-25, 52.5), { width: s.w * 0.45 }));
-    detail.push(stroke(s, [P(-16, 40), P(-9, 50), P(-11, 61), P(-17, 66)], { width: s.w * 0.45, alpha: 0.8 }));
-    for (let i = 0; i < 6; i++) { const t = i / 5; const y = 80 - t * 44, x = 9 + Math.sin(t * 2.6) * 6; detail.push(stroke(s, [P(x - 1, y + 2), P(x + 3, y - 1), P(x + 5, y - 4)], { width: s.w * 0.4, alpha: 0.85 })); }
-  } else {
+  if (kind === "knight") return knightPiece(s, b, h, black, e);
+  {
     const pr = PROFILES[kind];
     rOf = (y) => rAt(pr, y);
     const left = pr.pts.map(([y, r]) => P(-r, y));
@@ -422,7 +480,7 @@ const pieceMeta = (kind: ChessKind, tr: string) => ({
 });
 const makePiece = (kind: ChessKind) => (c: Vec, o: ObjOpts & { black?: boolean } = {}) => {
   const s = scale(o, 200);
-  const H = kind === "king" ? 100 : kind === "queen" ? 91 : kind === "knight" ? 93 : kind === "bishop" ? 81 : kind === "rook" ? 62 : 52.5;
+  const H = kind === "king" ? 100 : kind === "queen" ? 91 : kind === "knight" ? 98 : kind === "bishop" ? 81 : kind === "rook" ? 62 : 52.5;
   const h = 92 / 100;
   const b = v(0, (H * h) / 2);
   const pc = chessPiece(s, kind, b, h, !!o.black, 0.28);
@@ -463,8 +521,8 @@ export const chessboard = define({
   const V = boardView(0, 34, -16, 150, 102);
   const sq = (i: number, j: number) => V.at(-1 + (2 * (i + 0.5)) / 8, (j + 0.5) / 8);
   const list: Placed[] = o.pieces ?? [
-    ["king", 6, 0, false], ["rook", 3, 0, false], ["pawn", 5, 1, false], ["knight", 2, 2, false], ["pawn", 1, 1, false],
-    ["queen", 4, 4, true], ["knight", 1, 4, true], ["pawn", 5, 5, true], ["bishop", 6, 6, true], ["king", 3, 7, true], ["pawn", 0, 6, true],
+    ["king", 7, 0, false], ["rook", 3, 0, false], ["pawn", 5, 1, false], ["knight", 2, 2, false], ["pawn", 1, 1, false],
+    ["queen", 4, 4, true], ["knight", 6, 3, true], ["pawn", 5, 5, true], ["bishop", 7, 6, true], ["king", 3, 7, true], ["pawn", 0, 6, true],
   ];
   // far to near, so each piece can be cut by the ones in front of it
   const order = list.map((p, i) => i).sort((a, b) => list[b][2] - list[a][2] || list[a][1] - list[b][1]);

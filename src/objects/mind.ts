@@ -9,6 +9,16 @@ import {
 // ---------------------------------------------------------------- local helpers
 
 type Pred = (p: Vec) => boolean;
+/** Distance from a point to a polyline. */
+function dist(p: Vec, line: Vec[]) {
+  let d = Infinity;
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i], b = line[i + 1], ab = v(b.x - a.x, b.y - a.y);
+    const u = Math.max(0, Math.min(1, ((p.x - a.x) * ab.x + (p.y - a.y) * ab.y) / (ab.x * ab.x + ab.y * ab.y || 1)));
+    d = Math.min(d, Math.hypot(p.x - a.x - ab.x * u, p.y - a.y - ab.y * u));
+  }
+  return d;
+}
 const or = (...f: Pred[]) => (p: Vec) => f.some((g) => g(p));
 
 /** Remove the parts of a figure's strokes that fall inside a region (design units): a cheap occlusion. */
@@ -407,10 +417,13 @@ export const brain = define({
 });
 
 /**
- * A human head in profile, facing right: forehead, nose, lips, chin, ear and
- * neck, with what is inside the skull shown through a cutaway. `inside`:
- * "brain" (default: a small brain), "gears" (a mechanism), "empty" (a plain
- * silhouette outline). Parts: profile, ear, inner, shade.
+ * A human head in profile, facing right, drawn as an anatomical plate after
+ * Leonardo and Vesalius: a believable cranium, brow ridge, nose, lips, chin,
+ * the angle of the jaw, the ear set behind the jaw's ramus, the neck. What
+ * is inside the skull shows through a cutaway (bone in section, the cavity
+ * dark): `inside` "brain" (default: the brain, frontal lobe forward),
+ * "gears" (a mechanism), or "empty" (no cutaway: a whole head, modelled).
+ * Parts: profile, ear, shade, inner.
  */
 export const headProfile = define({
   key: "head-profile", category: "mind", tr: "profilden baş", en: "head in profile",
@@ -419,60 +432,107 @@ export const headProfile = define({
 }, (c: Vec, o: ObjOpts & { inside?: "brain" | "gears" | "empty" } = {}) => {
   const s = scale(o, 260);
   const ins = o.inside ?? "brain";
-  // face on the right; back of the head on the left
-  const face = [
-    v(-18, 50), v(-20, 36), v(-26, 22), v(-32, 6), v(-35, -10), v(-33, -26), v(-25, -40), v(-12, -48), v(4, -50), v(18, -46), v(27, -36),
-    v(30, -24), v(30.6, -16), v(29.6, -12), v(31.6, -9), v(36.2, 0.4), v(36.6, 2.4), v(32.2, 3.6), v(31.6, 5.4),
-    v(33.6, 7.4), v(32.4, 9.6), v(33.2, 11.6), v(31.4, 14.8), v(30.4, 18.6), v(28.6, 21.6), v(22.6, 23), v(16, 24), v(12, 28), v(12, 36), v(13.6, 50),
-  ];
-  const profile = fig(stroke(s, face),
-    stroke(s, [v(23.4, -14.8), v(25.6, -15.4), v(27.4, -14.4)], { width: s.w * 0.55 }),
-    stroke(s, [v(21.6, -9.6), v(24.4, -10.6), v(27, -9.6)], { width: s.w * 0.7 }),
-    ...blot(s, v(25.8, -10.2), 0.7),
-    stroke(s, [v(30.6, 0.6), v(29.4, 1.8), v(31, 3)], { width: s.w * 0.5 }),
-    stroke(s, [v(31.4, 9.4), v(29.6, 9.6)], { width: s.w * 0.5 }),
-    stroke(s, [v(15, 28), v(20, 24)], { width: s.w * 0.4, alpha: 0.6 }),
+  const cut = ins !== "empty";
+  // one contour: up the back of the neck, round the skull, down the face to the throat
+  const back = [v(-21.6, 40), v(-20.4, 30), v(-20.4, 20), v(-22.4, 11), v(-27.4, 4.4), v(-32.8, -3), v(-35.4, -14), v(-35, -26), v(-30.4, -37.4), v(-20.6, -45.6), v(-6.4, -49.6), v(7.4, -48.4), v(17.8, -42.4), v(23.8, -33.6), v(24.6, -31.4)];
+  const face = [v(24.6, -31.4), v(26, -25.4), v(26.8, -21.6), v(26.2, -19.2), v(24.4, -17), v(25.6, -14), v(28, -10), v(30.8, -6), v(32.8, -3.8), v(32.6, -2.2), v(30.6, -1.4), v(28, -1.4),
+    v(27, -0.4), v(27.4, 1), v(28.6, 2.4), v(27.4, 3.2), v(26.4, 3.6), v(27.6, 4.6), v(27.6, 6), v(26.2, 7.2), v(24.6, 8.4), v(25.2, 10), v(25.8, 12), v(25, 14), v(22.8, 15.4), v(18, 16.6), v(14.6, 18.4), v(13, 22), v(14.2, 26.6), v(13.4, 30.4), v(12.2, 36), v(12.4, 41)];
+  const jaw = [v(22.4, 15.4), v(15, 14.2), v(6, 12.4), v(-1, 10), v(-3.4, 8), v(-3, 3), v(-1.6, -3)];
+  const profile = fig(
+    stroke(s, back, { width: s.w * 1.05 }), stroke(s, face, { width: s.w * 1.05 }),
+    stroke(s, jaw, { width: s.w * 0.55, alpha: 0.75 }),
+    // eye seen from the side: lids, a sliver of the cornea, the brow above
+    stroke(s, [v(18.6, -16.4), v(20.6, -18.2), v(22.6, -18.4), v(23.6, -17.4)], { width: s.w * 0.75 }),
+    stroke(s, [v(19, -15.4), v(21.4, -14.4), v(23.2, -15.2)], { width: s.w * 0.5 }),
+    stroke(s, [v(20.4, -19.4), v(22.6, -19.6), v(24, -18.4)], { width: s.w * 0.35, alpha: 0.7 }),
+    ...Array.from({ length: 6 }, (_, i) => stroke(s, [v(21 + i * 0.5, -18.2 - i * 0.02), v(21.8 + i * 0.6, -19.6), v(22.8 + i * 0.6, -19.9)], { width: s.w * 0.3 })),
+    stroke(s, [v(19, -19.6), v(21.6, -20.8), v(24.4, -20.4)], { width: s.w * 0.4, alpha: 0.75 }),
+    stroke(s, [v(23.1, -17.6), v(23.7, -16.6), v(23.2, -15.4)], { width: s.w * 0.7 }),
+    shadeIn(s, insidePoly([v(22.4, -17.8), v(23.4, -17.4), v(23.8, -16.4), v(23.2, -15.4), v(22.4, -15.6)]), [22, -18, 2.2, 3], { tone: 1, spacing: 0.3, angle: 0.3 }),
+    // the wing of the nose and its nostril, the fold to the mouth, the mouth's corner, the chin's crease
+    stroke(s, [v(27.4, -1.8), v(25, -2.6), v(24.2, -4.8), v(25.4, -6.8), v(27.6, -6.6)], { width: s.w * 0.65 }),
+    stroke(s, [v(27.6, -2), v(29.6, -2.2)], { width: s.w * 0.5 }),
+    stroke(s, [v(23.4, -5.6), v(22, -2), v(22.4, 2.6)], { width: s.w * 0.35, alpha: 0.6 }),
+    stroke(s, [v(26.4, 3.6), v(25, 3.4), v(24, 3.9)], { width: s.w * 0.55 }),
+    // cheekbone and temple, lightly
+    stroke(s, [v(10, -12.6), v(14.6, -11), v(19, -9)], { width: s.w * 0.3, alpha: 0.5 }),
+    stroke(s, [v(9, -26), v(12.4, -22), v(14.2, -18)], { width: s.w * 0.3, alpha: 0.4 }),
+    // the sternomastoid down the neck, the nape
+    stroke(s, [v(-3, 12), v(2, 24), v(7, 34), v(8.4, 38)], { width: s.w * 0.35, alpha: 0.55 }),
+    // the bust ends in a few loose strokes
+    stroke(s, [v(-21.6, 40), v(-14, 42.4), v(-4, 42.6), v(6, 41.8), v(12.4, 41)], { width: s.w * 0.4, alpha: 0.5 }),
   );
-  const E = (ps: Vec[]) => ps.map((p) => v(p.x - 7, p.y + 2));
-  const ear = fig(
-    stroke(s, E([v(-4, -8), v(-2, -14), v(3, -14.6), v(6.4, -10), v(6.6, -2), v(4, 4), v(2.2, 9), v(-1.4, 10.4), v(-3.4, 7.4)]), { width: s.w * 0.8 }),
-    stroke(s, E([v(-1, -9), v(2.6, -10), v(4, -5), v(2, 0), v(1.6, 4)]), { width: s.w * 0.5 }),
-    stroke(s, E([v(-3, -2), v(-0.4, -2.6), v(0.6, 0.6)]), { width: s.w * 0.5 }),
-    shadeIn(s, insidePoly(E([v(-2.6, -9), v(2.6, -10), v(4, -5), v(2, 0), v(1.6, 4), v(-1, 3), v(-3, -2)])), [-12, -12, 12, 18], { tone: 0.7, spacing: 0.8 }),
-  );
-  const T = (p: Vec) => v(-2 + p.x * 0.37, -24 + p.y * 0.37);
-  const cerB = cerebrum.map(T);
-  const brainR = ins === "brain" ? insidePoly(cerB) : () => false;
-  const faceR = insidePoly([...face, v(-18, 50)]);
+  // the ear sits behind the jaw's ramus, between the brow and the base of the nose
+  const e = earDrawing(s, -3.6, -11.6, 0.19, -1);
+  const earR = e.region;
+  const head = [...back, ...face.slice(1)];
+  const inHead = insidePoly(head);
+  // skull in section (only with a cutaway): the inner table of the bone and the floor of the cranium
+  const inner = [v(22, -28), v(18.6, -36.4), v(10.4, -43.4), v(-2.6, -46.2), v(-15.6, -44.2), v(-25.6, -37.6), v(-30.8, -26.6), v(-31.2, -13), v(-27.6, -3)];
+  const base = [v(-27.6, -3), v(-23, -7.6), v(-16, -7.4), v(-8.6, -8), v(-2, -12.6), v(6, -14.6), v(13, -19.2), v(19, -21.6), v(22, -28)];
+  const cavity = [...inner, ...base.slice(1)];
+  const bone = and(inHead, not(insidePoly(cavity)), (p) => dist(p, inner) < 3.8 && p.y < -3.4 && !(p.x > 21 && p.y > -27));
+  const T = (p: Vec) => v(-5 - p.x * 0.45, -23.6 + p.y * 0.45);
+  const brainOutline = cerebrum.map(T);
+  const brainR = insidePoly(brainOutline);
+  const cblR = insidePoly([v(22, 17), v(26, 27), v(34, 33), v(46, 33), v(54, 26), v(55, 17), v(49, 14), v(38, 17)].map(T));
+  const stemR = insidePoly([v(4, 21), v(6, 30), v(10, 40), v(12, 50), v(22, 50), v(20, 40), v(21, 28), v(22, 18)].map(T));
+  const solid = ins === "brain" ? or(brainR, cblR, stemR) : () => false;
+  const g1 = v(-6, -28), g2 = v(11.2, -31.6), g3 = v(-21.4, -16.4);
+  const gearsR = or(insideEllipse(g1, 12.2, 12.2), insideEllipse(g2, 8, 8), insideEllipse(g3, 6.2, 6.2));
+  const filled = ins === "gears" ? gearsR : solid;
   const shade = fig(
-    shadeIn(s, and(faceR, not(brainR), (p) => p.x < -6 && p.y > -30 || p.y > 18 && p.x < 14), [-36, -40, 52, 92], { tone: (p) => 0.25 + (-6 - p.x) / 40 + (p.y > 20 ? 0.25 : 0), spacing: 1.3 }),
-    shadeIn(s, and(faceR, (p) => p.x > 20 && p.y > -6 && p.y < 22), [18, -6, 18, 30], { tone: (p) => (p.y + 6) / 40 + 0.15, spacing: 1.1 }),
-    shadeIn(s, and(faceR, (p) => p.y > 23 && p.x > 4), [4, 23, 12, 28], { tone: 0.85, spacing: 1, cross: true }),
+    // the face planes: brow and forehead turning forward, the orbit hollow, under the cheekbone, the jaw and throat
+    shadeIn(s, and(inHead, (p) => p.x > 17 && p.y > -32 && p.y < 16 && dist(p, face) < 4.6, not(insideEllipse(v(21.8, -16.4), 2.6, 2))), [16, -32, 17, 48], { tone: (p) => 0.25 + (p.y + 32) / 80 + (dist(p, face) < 1.8 ? 0.15 : 0), spacing: 0.95, angle: -1.05, curl: 0.15 }),
+    shadeIn(s, and(inHead, insideEllipse(v(20.6, -16.2), 4.6, 3.8), not(insideEllipse(v(21.8, -16.2), 2.4, 1.6))), [15, -21, 11, 9], { tone: (p) => 0.75 - (p.y + 20) / 20, spacing: 0.75, angle: 0.2 }),
+    shadeIn(s, and(inHead, insidePoly([v(10, -11.6), v(19, -8.4), v(22.6, -2), v(22.4, 5), v(17, 9.6), v(8, 8.6), v(4, 0)])), [4, -12, 19, 22], { tone: (p) => -0.25 + (p.x - 4) / 40 + (p.y + 10) / 60, spacing: 1, angle: -1.0, curl: 0.06 }),
+    shadeIn(s, and(inHead, insidePoly([v(-3.4, 8), v(-1, 10), v(6, 12.4), v(15, 14.2), v(22.4, 15.4), v(18, 16.6), v(14.6, 18.4), v(13, 22), v(14.2, 26.6), v(13.4, 30.4), v(12.2, 36), v(12.4, 41), v(8, 41), v(9, 30), v(8, 20), v(2, 17), v(-4, 15)])), [-6, 8, 21, 34], { tone: (p) => 0.7 - (p.y - 12) / 50 + (p.x > 8 ? 0.2 : 0), spacing: 0.9, angle: -0.9, cross: true, curl: 0.06 }),
+    shadeIn(s, and(inHead, insidePoly([v(24.6, -2.4), v(32.4, -2.2), v(30.6, -1), v(27.4, -0.6), v(26.8, 0.8), v(24.4, 0.6)])), [24, -2.6, 9, 4], { tone: 0.85, spacing: 0.55, angle: -0.4 }),
+    shadeIn(s, and(inHead, insidePoly([v(22.6, 5.6), v(27, 6.2), v(26.2, 7.2), v(24.6, 8.4), v(24.8, 9.6), v(22.4, 9.6)])), [22, 5.4, 6, 4.4], { tone: 0.75, spacing: 0.6, angle: -0.6 }),
+    shadeIn(s, and(inHead, insidePoly([v(19.6, -21), v(25.6, -20.6), v(24.4, -17), v(23.8, -14.6), v(21.4, -13.6), v(18, -14.6), v(17.4, -18)])), [17, -21.4, 9, 8], { tone: (p) => 0.85 - Math.abs(p.y + 16.4) / 6, spacing: 0.65, angle: 0.4 }),
+    // behind the jaw, under the ear: the hollow at the angle
+    shadeIn(s, and(inHead, not(earR), insidePoly([v(-1.6, -3), v(-3, 3), v(-3.4, 8), v(-1, 10), v(-8, 14), v(-12, 6), v(-10, -1)])), [-13, -4, 13, 18], { tone: 0.6, spacing: 0.85, angle: -0.6 }),
+    // the back of the neck and the nape: a soft half tone
+    shadeIn(s, and(inHead, (p) => p.y > 6 && p.x < -14 + (p.y - 6) * 0.1), [-30, 6, 18, 36], { tone: (p) => 0.1 + (p.y - 6) / 120, spacing: 1.25, angle: -1.2, curl: 0.06 }),
+    // without a cutaway, the dome of the skull is modelled too
+    ...(cut ? [] : [shadeIn(s, and(inHead, not(earR), (p) => p.y < 4 && p.x < 16 && (p.x - 4) + (p.y + 20) * 0.4 > 4 && dist(p, back) > 1), [-34, -50, 52, 56], { tone: (p) => 0.08 + ((p.x + 6) / 50) * 0.5 + (p.y + 20) / 80, spacing: 1.2, angle: -1.1, curl: 0.12 })]),
+    // with a cutaway: bone in section (close, regular hatching) and the dark cavity round what it holds
+    ...(cut ? [
+      shadeIn(s, bone, [-35, -50, 61, 50], { tone: 1, spacing: 0.7, angle: -0.79, curl: 0 }),
+      shadeIn(s, and(insidePoly(cavity), not(filled)), [-32, -47, 55, 48], { tone: 0.9, spacing: 0.6, angle: 0.8 }),
+    ] : []),
   );
-  let inner: Figure;
-  if (ins === "empty") inner = fig();
-  else if (ins === "gears") {
-    inner = fig(
-      gear(s, v(-10, -26), 11, 12, { spokes: 4 }),
-      gear(s, v(8.2, -32), 7.4, 9, { phase: 0.2, spokes: 3 }),
-      gear(s, v(10, -21), 4.6, 7, { phase: 0.1 }),
-    );
-  } else {
-    // a small brain inside the cutaway, its outline seated in the skull
-    const cer = cerB;
-    const inC = insidePoly(cer);
-    const inner2 = and(inC, (p) => cer.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > 1.4));
-    inner = fig(
-      closedStroke(s, cer, { width: s.w * 0.85 }),
-      ...gyri(s, inner2, [-24, -42, 44, 30], 5.6, { width: 0.4 }),
-      stroke(s, [v(-30, 6), v(-20, 2), v(-6, -4), v(6, -10), v(14, -14)].map(T), { width: s.w * 0.6, color: o.accent }),
-      stroke(s, [v(22, 17), v(26, 27), v(34, 33), v(46, 33), v(54, 26), v(55, 17)].map(T), { width: s.w * 0.6 }),
-      stroke(s, [v(8, 21), v(10, 34), v(12, 46)].map(T), { width: s.w * 0.55 }),
-      stroke(s, [v(20, 18), v(19, 34), v(20, 46)].map(T), { width: s.w * 0.55 }),
-      shadeIn(s, and(inC, (p) => p.x + p.y > -24), [-24, -42, 44, 30], { tone: lit(v(-8, -32), 20), spacing: 0.9 }),
-    );
+  let innerF: Figure;
+  if (!cut) innerF = fig();
+  else {
+    const section = fig(stroke(s, inner, { width: s.w * 0.75 }), stroke(s, base, { width: s.w * 0.6 }));
+    if (ins === "gears") {
+      innerF = fig(section,
+        gear(s, g1, 12, 13, { spokes: 5 }),
+        gear(s, g2, 7.8, 9, { phase: 0.22, spokes: 3 }),
+        gear(s, g3, 6, 8, { phase: 0.1 }),
+      );
+    } else {
+      const inC = insidePoly(brainOutline);
+      const deep = and(inC, (p) => brainOutline.every((q) => Math.hypot(p.x - q.x, p.y - q.y) > 1.3));
+      const fold = (pts: Vec[], w: number) => stroke(s, pts.map(T), { width: s.w * w });
+      innerF = fig(section,
+        closedStroke(s, brainOutline, { width: s.w * 0.85 }),
+        ...gyri(s, deep, [-32, -46, 56, 34], 4.3, { width: 0.38, shadow: 0.3 }),
+        fold([v(-30, 6), v(-20, 2), v(-6, -4), v(6, -10), v(14, -14), v(20, -12)], 0.65),
+        fold([v(22, 17), v(26, 27), v(34, 33), v(46, 33), v(54, 26), v(55, 17)], 0.65),
+        ...[0.3, 0.55, 0.8].map((f) => fold([v(24 + f * 4, 17 + f * 2), v(30, 18 + f * 10), v(40, 17 + f * 15), v(50 - f * 2, 15 + f * 11), v(54 - f, 17 + f * 4)], 0.35)),
+        fold([v(4, 21), v(1, 26), v(3, 32), v(8, 36), v(10, 40), v(12, 50)], 0.6),
+        fold([v(22, 18), v(21, 28), v(20, 40), v(22, 50)], 0.6),
+        shadeIn(s, and(inC, (p) => (p.x - -5) * -0.4 + (p.y + 24) > 2), [-32, -46, 56, 34], { tone: (p) => Math.min(0.5, (p.y + 30) / 30), spacing: 0.95, angle: -0.5 }),
+        shadeIn(s, or(cblR, stemR), [-32, -20, 30, 22], { tone: (p) => 0.35 + (p.y + 16) / 30, spacing: 0.75, angle: 1.2 }),
+      );
+    }
   }
-  return place(c, { profile, ear, shade, inner });
+  // the ear is on the surface: it covers what lies behind it
+  const innerVis = hide(s, hide(s, innerF, (p) => !insidePoly(cavity)(p) && dist(p, inner) > 0.8 && dist(p, base) > 0.8), earR);
+  const shadeVis = hide(s, shade, earR);
+  return place(c, { profile, ear: fig(e.lines, e.shade, e.canal), shade: shadeVis, inner: innerVis });
 });
 
 // ---------------------------------------------------------------- the senses
@@ -489,112 +549,199 @@ export const anatomicalEye = define({
   parts: ["lids", "brow", "iris", "lashes", "shade", "pupil"],
 }, (c: Vec, o: ObjOpts & { look?: number } = {}) => {
   const s = scale(o, 140);
-  const dy = 10;
+  const dy = 12;
   const T = (ps: Vec[]) => ps.map((p) => v(p.x, p.y + dy));
-  const up = T([v(-64, 2), v(-50, -12), v(-30, -26), v(-5, -32), v(22, -28), v(46, -16), v(62, -2), v(66, 2)]);
-  const low = T([v(-64, 2), v(-48, 12), v(-26, 20), v(0, 23), v(26, 19), v(48, 11), v(66, 2)]);
-  const open = insidePoly([...up, ...low.slice().reverse()]);
-  const ic = v(2 + (o.look ?? 0) * 22, -4 + dy), ir = 24;
+  // the inner corner (tear duct) is on the left, the outer corner a little higher on the right.
+  // Upper lid peaks in its inner third, lower lid dips in its outer third.
+  const up = T([v(-52, 4), v(-47, -3), v(-38, -12), v(-24, -21), v(-8, -25.6), v(8, -25.6), v(24, -22), v(38, -15), v(49, -7.4), v(56, -2)]);
+  const upEdge = T([v(-43, -6.6), v(-34, -14.4), v(-22, -21.6), v(-8, -25.6 - 1.6), v(8, -27.2), v(24, -23.6), v(37, -16.6), v(47, -9.6)]);
+  const low = T([v(-50, 7), v(-38, 13), v(-22, 17.6), v(-4, 19.6), v(14, 18.6), v(32, 14), v(46, 6.4), v(56, -2)]);
+  const water = T([v(-45, 6.4), v(-36, 10.6), v(-22, 14.6), v(-4, 16.6), v(14, 15.8), v(31, 11.6), v(45, 4.6), v(54, -1.4)]);
+  const crease = T([v(-48, -10), v(-40, -21), v(-26, -31), v(-8, -36), v(10, -36), v(28, -31.4), v(42, -22.6), v(52, -12), v(58, -5)]);
+  const caruncle = T([v(-50.4, 5), v(-47.6, 2), v(-44.6, 1.6), v(-43.2, 4), v(-44.8, 6.4), v(-48, 6.6)]);
+  const open = insidePoly([...up.slice(1), ...water.slice().reverse(), ...T([v(-42.6, 3.2), v(-45, 0.2)])]);
+  const look = o.look ?? 0;
+  const ic = v(2 + look * 20, -3.6 + dy), ir = 21.4, pr = 7.4;
   const inIris = and(open, insideEllipse(ic, ir, ir));
   const lids = fig(
-    stroke(s, up, { width: s.w * 1.3 }), stroke(s, low, { width: s.w * 0.9 }),
-    stroke(s, T([v(-58, 5), v(-48, 7), v(-42, 10)]), { width: s.w * 0.5 }),
-    stroke(s, T([v(-64, 2), v(-60, -1), v(-56, 3), v(-60, 6), v(-64, 2)]), { width: s.w * 0.5 }),
-    stroke(s, T([v(-52, -18), v(-34, -36), v(-6, -44), v(24, -40), v(48, -26), v(60, -12)]), { width: s.w * 0.7 }),
-    stroke(s, T([v(-50, 18), v(-26, 28), v(0, 31), v(28, 27), v(50, 16)]), { width: s.w * 0.35, alpha: 0.55 }),
+    stroke(s, up, { width: s.w * 1.25 }),
+    stroke(s, upEdge, { width: s.w * 0.5, alpha: 0.8 }),
+    stroke(s, water, { width: s.w * 0.6 }),
+    stroke(s, low, { width: s.w * 0.85 }),
+    closedStroke(s, caruncle, { width: s.w * 0.55 }),
+    stroke(s, T([v(-41.6, -1), v(-40.8, 3), v(-41.6, 6.6)]), { width: s.w * 0.4, alpha: 0.7 }),
+    stroke(s, crease, { width: s.w * 0.75 }),
+    stroke(s, T([v(-36, -27), v(-18, -39), v(4, -42.6), v(26, -39), v(44, -28)]), { width: s.w * 0.35, alpha: 0.45 }),
+    stroke(s, T([v(-40, 20), v(-22, 26.4), v(0, 29), v(22, 27), v(40, 19.6)]), { width: s.w * 0.4, alpha: 0.55 }),
+    stroke(s, T([v(-30, 32), v(-8, 38), v(18, 36.6)]), { width: s.w * 0.3, alpha: 0.4 }),
   );
+  // brow: hairs follow the growth pattern: upward at the head, sweeping out along the body, down at the tail
   const browHairs: Stroke[] = [];
-  for (let i = 0; i < 46; i++) {
-    const t = i / 45;
-    const x = -70 + t * 136;
-    const yb = -60 + Math.pow((t - 0.42) * 2.1, 2) * 9 + dy;
-    const ang = -0.5 + t * 0.85;
-    const L = 9 + Math.sin(t * Math.PI) * 6;
-    const p0 = v(x + s.R.range(-1, 1), yb + s.R.range(0, 4));
-    browHairs.push(stroke(s, [p0, v(p0.x + Math.cos(ang) * L * 0.5, p0.y - 2 + Math.sin(ang) * L * 0.2), v(p0.x + Math.cos(ang) * L, p0.y - 1 + Math.sin(ang) * L * 0.4)], { width: s.w * 0.55 }));
+  const browBase = (u: number) => v(-60 + u * 124, -50 + dy - Math.sin(Math.min(1, u / 0.72) * Math.PI * 0.5) * 9 + Math.max(0, u - 0.72) * 30);
+  const browW = (u: number) => 9.5 * (1 - u) ** 0.7 + 2;
+  for (let i = 0; i < 175; i++) {
+    const u = s.R.range(0, 1) ** 0.9;
+    const b = browBase(u), h = s.R.range(0, browW(u));
+    const p0 = v(b.x + s.R.range(-1, 1), b.y - h);
+    const ang = u < 0.14 ? -1.35 + u * 2.5 : u < 0.72 ? -0.42 + (u - 0.14) * 0.35 : 0.1 + (u - 0.72) * 1.3;
+    const L = s.R.range(7, 12) * (u < 0.14 ? 0.7 : u > 0.85 ? 0.8 : 1);
+    const bend = (u < 0.5 ? 0.18 : 0.25);
+    const mid = v(p0.x + Math.cos(ang) * L * 0.5 + Math.cos(ang + Math.PI / 2) * bend * L * 0.3, p0.y + Math.sin(ang) * L * 0.5 + Math.sin(ang + Math.PI / 2) * bend * L * 0.3);
+    const end = v(p0.x + Math.cos(ang + bend) * L, p0.y + Math.sin(ang + bend) * L);
+    browHairs.push(stroke(s, [p0, mid, end], { width: s.w * s.R.range(0.35, 0.55), taper: [0.05, 0.6], alpha: s.R.range(0.7, 1) }));
   }
   const brow = fig(...browHairs);
-  // iris: a circle clipped by the lids, radial fibres, a darker limbal ring
-  const circ = ellipsePts(ic, ir, ir, 0, Math.PI * 2, 90);
-  const irisRing = hide(s, fig(stroke(s, circ, { width: s.w * 0.9 })), not(open));
+  // iris: fibres from the pupil out, a ragged collarette, crypts, a dark limbal ring
+  const hl = v(ic.x - 7.6, ic.y - 8.4);
+  const hlR = insidePoly([v(hl.x - 3.2, hl.y - 2.6), v(hl.x + 3.4, hl.y - 2.8), v(hl.x + 3.2, hl.y + 2.8), v(hl.x - 3, hl.y + 2.6)]);
+  const clip = or(not(open), hlR);
   const fibres: Stroke[] = [];
-  for (let i = 0; i < 64; i++) {
-    const a = (i / 64) * Math.PI * 2 + s.R.range(-0.04, 0.04);
-    const r0 = 10.5 + s.R.range(0, 2), r1 = ir - s.R.range(1, 5);
-    fibres.push(stroke(s, [v(ic.x + Math.cos(a) * r0, ic.y + Math.sin(a) * r0), v(ic.x + Math.cos(a + 0.05) * (r0 + r1) / 2, ic.y + Math.sin(a + 0.05) * (r0 + r1) / 2), v(ic.x + Math.cos(a) * r1, ic.y + Math.sin(a) * r1)], { width: s.w * 0.32, alpha: 0.8 }));
+  for (let i = 0; i < 84; i++) {
+    const a = (i / 84) * Math.PI * 2 + s.R.range(-0.03, 0.03);
+    const r0 = pr + s.R.range(0.6, 2), r1 = ir - s.R.range(1.6, 6);
+    const w = s.R.range(-0.06, 0.06);
+    fibres.push(stroke(s, [0, 0.33, 0.66, 1].map((f) => { const r = r0 + (r1 - r0) * f, aa = a + Math.sin(f * Math.PI * 2) * w; return v(ic.x + Math.cos(aa) * r, ic.y + Math.sin(aa) * r); }), { width: s.w * 0.28, alpha: 0.75, taper: [0.1, 0.4] }));
   }
-  const hl = v(ic.x - 8, ic.y - 8);
-  const notHl = not(insideEllipse(hl, 4.2, 3.6));
-  const iris = fig(irisRing,
-    hide(s, fig(...fibres), or(not(open), not(notHl))),
-    hide(s, fig(stroke(s, ellipsePts(ic, ir - 1.6, ir - 1.6, 0, Math.PI * 2, 80), { width: s.w * 0.7, alpha: 0.8 })), or(not(open), not(notHl))),
-    hide(s, fig(stroke(s, ellipsePts(ic, 13, 13, 0, Math.PI * 2, 60), { width: s.w * 0.4, alpha: 0.7 })), or(not(open), not(notHl))),
+  const coll: Vec[] = [];
+  for (let i = 0; i <= 48; i++) { const a = (i / 48) * Math.PI * 2, r = 11.6 + Math.sin(i * 2.3) * 0.9 + s.R.range(-0.4, 0.4); coll.push(v(ic.x + Math.cos(a) * r, ic.y + Math.sin(a) * r)); }
+  const iris = fig(
+    hide(s, fig(stroke(s, ellipsePts(ic, ir, ir, 0, Math.PI * 2, 100), { width: s.w * 0.9 })), not(open)),
+    hide(s, fig(...fibres), clip),
+    hide(s, fig(stroke(s, coll, { width: s.w * 0.45, alpha: 0.8 })), clip),
+    hide(s, fig(...Array.from({ length: 7 }, (_, i) => { const a = i * 0.9 + 0.4, r = 14.5 + (i % 3); const q = v(ic.x + Math.cos(a) * r, ic.y + Math.sin(a) * r); return ellipse(s, q, 1.4, 0.7, { rotation: a + Math.PI / 2, width: s.w * 0.3, alpha: 0.7 }); })), clip),
   );
-  const pupil = fig(hide(s, fig(...blot(s, ic, 9.5)), not(notHl)), ellipse(s, hl, 4.2, 3.6, { width: s.w * 0.35, alpha: 0.6 }));
-  // lashes: curved up and out along the upper lid, short and down below
+  const pupil = fig(hide(s, fig(ring(s, ic, pr, { width: s.w * 0.6 }), shadeIn(s, insideEllipse(ic, pr, pr), [ic.x - pr, ic.y - pr, 2 * pr, 2 * pr], { tone: 1, spacing: 0.32, angle: -0.8 }), shadeIn(s, insideEllipse(ic, pr, pr), [ic.x - pr, ic.y - pr, 2 * pr, 2 * pr], { tone: 1, spacing: 0.4, angle: 0.7 })), hlR), ...segs(s, [v(hl.x - 3.2, hl.y - 2.6), v(hl.x + 3.4, hl.y - 2.8), v(hl.x + 3.2, hl.y + 2.8), v(hl.x - 3, hl.y + 2.6)], { width: s.w * 0.25, alpha: 0.5 }, true));
+  // lashes: grown from the lid margin in small irregular tufts, curving up and outward, tapering to a point
   const lash: Stroke[] = [];
-  const along = (line: Vec[], t: number) => { const f = t * (line.length - 1), i = Math.min(line.length - 2, Math.floor(f)); const u = f - i; return v(line[i].x + (line[i + 1].x - line[i].x) * u, line[i].y + (line[i + 1].y - line[i].y) * u); };
-  for (let i = 0; i < 40; i++) {
-    const t = 0.1 + (i / 39) * 0.85 + s.R.range(-0.01, 0.01);
-    const p = along(up, t);
-    const out = (t - 0.5) * 1.6;
-    const L = 9 + Math.sin(t * Math.PI) * 7 + s.R.range(-1.5, 1.5);
-    lash.push(stroke(s, [p, v(p.x + out * L * 0.3, p.y - L * 0.6), v(p.x + out * L * 0.75 + 2, p.y - L * 0.95)], { width: s.w * 0.55, taper: [0.02, 0.6] }));
+  const along = (line: Vec[], f: number) => { const g = f * (line.length - 1), i = Math.min(line.length - 2, Math.floor(g)); const u = g - i; return v(line[i].x + (line[i + 1].x - line[i].x) * u, line[i].y + (line[i + 1].y - line[i].y) * u); };
+  for (let i = 0; i < 52; i++) {
+    const f = 0.06 + s.R.range(0, 1) ** 0.85 * 0.9;
+    const p = along(up, f);
+    const side = (f - 0.42) * 2; // -1 inner .. +1 outer
+    const L = (7 + 11 * Math.sin(Math.min(1, f * 1.15) * Math.PI) ** 0.6 + (side > 0 ? side * 4 : 0)) * s.R.range(0.75, 1.15);
+    // start straight out of the lid, then curl toward the outer corner and back up
+    const a0 = -Math.PI / 2 + side * 0.55 + 0.12 + s.R.range(-0.1, 0.1);
+    const turn = (0.35 + Math.abs(side) * 0.45) * (side < -0.3 ? -1 : 1);
+    const pts: Vec[] = [p];
+    let q = p;
+    for (let k = 1; k <= 5; k++) { const a = a0 + turn * (k / 5) ** 1.5; q = v(q.x + Math.cos(a) * L / 5, q.y + Math.sin(a) * L / 5); pts.push(q); }
+    const [p1, p2, p3, p4] = [pts[1], pts[2], pts[4], pts[5]];
+    lash.push(stroke(s, [p, p1, p2, pts[3], p3, p4], { width: s.w * s.R.range(0.65, 0.9), taper: [0.02, 0.9], alpha: 1, wobble: 0.15 }));
   }
-  for (let i = 0; i < 22; i++) {
-    const t = 0.25 + (i / 21) * 0.65;
-    const p = along(low, t);
-    const L = 4 + Math.sin(t * Math.PI) * 3;
-    lash.push(stroke(s, [p, v(p.x + (t - 0.5) * 4, p.y + L)], { width: s.w * 0.4, taper: [0.02, 0.6], alpha: 0.8 }));
+  for (let i = 0; i < 18; i++) {
+    const f = 0.2 + s.R.range(0, 1) * 0.72;
+    const p = along(low, f);
+    const side = (f - 0.45) * 2;
+    const L = (2.6 + 3.6 * f) * s.R.range(0.7, 1.2);
+    lash.push(stroke(s, [p, v(p.x + side * L * 0.4, p.y + L * 0.6), v(p.x + side * L * 0.8 + 0.6, p.y + L)], { width: s.w * 0.38, taper: [0.02, 0.8], alpha: 0.8 }));
   }
   const lashes = fig(...lash);
+  const inLid = insidePoly([...up, ...crease.slice().reverse()]);
   const shade = fig(
-    // shadow of the upper lid on the eyeball
-    shadeIn(s, and(open, (p) => p.y < -18 + dy + Math.abs(p.x) * 0.08 || p.x > 40, notHl), [-64, -34 + dy, 130, 58], { tone: (p) => 0.6 - (p.y + 22 - dy) / 30 + Math.max(0, p.x - 30) / 50, spacing: 1.3, angle: -0.4 }),
-    shadeIn(s, and(inIris, notHl), [ic.x - ir, ic.y - ir, 2 * ir, 2 * ir], { tone: (p) => 0.35 + ((p.x - ic.x) + (p.y - ic.y)) / 60, spacing: 1.2, angle: 0.9 }),
-    // the fold of the lid and the corner of the orbit
-    shadeIn(s, insidePoly(T([v(-50, -14), v(-30, -30), v(-6, -35), v(22, -31), v(48, -19), v(58, -10), v(60, -12), v(48, -26), v(24, -40), v(-6, -44), v(-34, -36), v(-52, -18)])), [-52, -44 + dy, 112, 34], { tone: (p) => 0.35 + (p.x + 50) / 160, spacing: 1.4, angle: -0.9 }),
-    shadeIn(s, insidePoly(T([v(48, 11), v(66, 2), v(72, -8), v(74, 10), v(56, 22), v(40, 22)])), [40, -8 + dy, 34, 32], { tone: 0.5, spacing: 1.6 }),
+    // the upper lid casts a shadow across the top of the eyeball and iris
+    shadeIn(s, and(open, not(hlR), (p) => p.y < ic.y - 9 + Math.abs(p.x - ic.x) * 0.12 || p.y < -14 + dy), [-52, -28 + dy, 108, 20], { tone: (p) => 0.95 - (p.y + 25 - dy) / 14, spacing: 0.75, angle: -0.3 }),
+    // the sclera is a sphere: shade toward both corners, more on the right (away from the light)
+    shadeIn(s, and(open, not(insideEllipse(ic, ir, ir))), [-52, -28 + dy, 110, 46], { tone: (p) => Math.abs(p.x - ic.x) > 24 ? (Math.abs(p.x - ic.x) - 24) / (p.x > ic.x ? 30 : 40) + (p.y - dy) / 50 : 0, spacing: 1.35, angle: 1.35, curl: 0.12, alpha: 0.5 }),
+    // iris: darker at the limbus and below the lid, lighter in the lower left
+    shadeIn(s, and(inIris, not(hlR), not(insideEllipse(ic, pr, pr))), [ic.x - ir, ic.y - ir, 2 * ir, 2 * ir], { tone: (p) => { const r = Math.hypot(p.x - ic.x, p.y - ic.y); return 0.3 + (r > ir - 2.6 ? 0.8 : 0) + ((p.x - ic.x) + (p.y - ic.y)) / 70 - (r < 12 ? 0.15 : 0); }, spacing: 0.75, angle: 0.9 }),
+    shadeIn(s, and(inIris, not(hlR), (p) => Math.hypot(p.x - ic.x, p.y - ic.y) > ir - 2.4), [ic.x - ir, ic.y - ir, 2 * ir, 2 * ir], { tone: 1, spacing: 0.6, angle: -0.6 }),
+    // the upper lid between margin and crease turns down toward us: half tone, deeper at the corners
+    shadeIn(s, inLid, [-52, -37 + dy, 112, 36], { tone: (p) => 0.05 + Math.abs(p.x - 4) / 110 + (p.x > 34 ? 0.25 : 0), spacing: 1.3, angle: -1.2, curl: 0.05, alpha: 0.6 }),
+    // the hollow of the orbit under the brow, deep at the inner corner toward the nose
+    shadeIn(s, and(insidePoly(T([v(-64, -8), v(-52, -26), v(-34, -38), v(-10, -45), v(16, -45), v(40, -38), v(58, -24), v(64, -8), v(58, -5), v(52, -12), v(42, -22.6), v(28, -31.4), v(10, -36), v(-8, -36), v(-26, -31), v(-40, -21), v(-48, -10), v(-56, 6)])), (p) => p.x < -30 || p.x > 36 || p.y > -40 + dy), [-64, -46 + dy, 128, 52], { tone: (p) => (p.x < -30 ? 0.2 + (-30 - p.x) / 40 : p.x > 36 ? 0.2 + (p.x - 36) / 50 : 0.1), spacing: 1.35, angle: -0.6, curl: 0.15, alpha: 0.7 }),
+    // under the lower lid, toward the outer side
+    shadeIn(s, insidePoly(T([v(-40, 20), v(-22, 26.4), v(0, 29), v(22, 27), v(40, 19.6), v(46, 6.4), v(32, 14), v(14, 18.6), v(-4, 19.6), v(-22, 17.6)])), [-40, 6 + dy, 86, 24], { tone: (p) => 0.15 + (p.x + 20) / 110, spacing: 1.2, angle: 0.3, curl: 0.2 }),
+    shadeIn(s, insidePoly(caruncle), [-51, dy, 9, 8], { tone: 0.35, spacing: 0.8, angle: -0.6, curl: 0.3 }),
   );
   return place(c, { lids, brow, iris, lashes, shade, pupil });
 });
 
 /**
- * A human ear, left side: helix and its rolled rim, the antihelix with its
- * two crura, the dark bowl of the concha, tragus, antitragus and lobe.
- * Parts: helix, folds, shade, canal.
+ * The parts of an ear (face to the left, tragus in front), drawn through an
+ * affine placement: ear-local design point p -> (dx + sx*k*p.x, dy + k*p.y).
+ * Used by the ear on its own and by the head in profile (mirrored, small).
+ */
+function earDrawing(s: Kit, dx: number, dy: number, k: number, sx = 1, detail = 1) {
+  const M = (p: Vec) => v(dx + sx * k * p.x, dy + k * p.y);
+  const Mi = (p: Vec) => v((p.x - dx) / (sx * k), (p.y - dy) / k);
+  const L = (ps: Vec[]) => ps.map(M);
+  const W = (w: number) => s.w * w * Math.max(0.45, Math.min(1, Math.sqrt(k)));
+  const st = (ps: Vec[], w = 1, o: Record<string, number> = {}) => stroke(s, L(ps), { width: W(w), ...o });
+  const reg = (ps: Vec[]) => insidePoly(L(ps));
+  const bb = (x: number, y: number, w: number, h: number): [number, number, number, number] => {
+    const a = M(v(x, y)), b = M(v(x + w, y + h));
+    return [Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y)];
+  };
+  const tone = (f: (p: Vec) => number) => (p: Vec) => f(Mi(p));
+  const sp = (x: number) => Math.max(0.55, x * k);
+  // the outer rim of the helix, from its root above the tragus, over the top, down the back to the lobe
+  const outer = [v(-15, -20), v(-16, -31), v(-11.6, -42), v(-1, -49), v(11, -50.4), v(22, -46), v(30, -36), v(33, -22), v(32, -8), v(28.6, 5), v(23, 16), v(19, 26), v(18, 35), v(14.6, 44), v(7, 49.4), v(-1.6, 48.6), v(-7, 43), v(-8.6, 34), v(-9.6, 26)];
+  // the inner edge of the rolled rim, and the shadow line just under its curl
+  const rim = [v(-10.4, -27), v(-6.6, -37), v(0.6, -43), v(11, -44.6), v(20, -40.6), v(25.6, -31), v(27.6, -19), v(26.4, -7), v(22.6, 4), v(17.6, 14), v(14, 22)];
+  const curl = [v(-5.6, -33.4), v(1, -39), v(11, -40.8), v(18.6, -37), v(22.6, -29.6), v(24, -19), v(22.6, -8), v(19.2, 2.4), v(15, 11)];
+  // antihelix: stem from the antitragus up to the fork, then two crura
+  const antiF = [v(4.6, 21), v(9, 12), v(12.4, 2), v(14, -8), v(13.6, -15)];
+  const antiB = [v(9.4, 22), v(14.6, 12), v(18, 1), v(19.4, -9), v(18.4, -19)];
+  const supF = [v(13.6, -15), v(11, -23), v(5.6, -30.6), v(0, -34.4)];
+  const supB = [v(18.4, -19), v(16, -28), v(10.6, -34.6), v(4, -38)];
+  const infC = [v(13.6, -15), v(7, -16.6), v(0, -18.4), v(-6.4, -18)];
+  const infT = [v(13.6, -19), v(7, -21), v(0, -22.6), v(-5.6, -22.6)];
+  // crus of the helix dividing the concha; tragus; intertragic notch; antitragus
+  const crus = [v(-15, -20), v(-11, -15), v(-5, -12.6), v(1, -11), v(5, -8)];
+  const crusLow = [v(-13.6, -15.6), v(-8, -11), v(-2, -9.6)];
+  const tragus = [v(-12.6, -9), v(-16.4, -6), v(-17, 1), v(-15.4, 7), v(-11.6, 9.4)];
+  const tragIn = [v(-12.4, -6.4), v(-13.2, 0), v(-11.8, 6.6)];
+  const notch = [v(-11.6, 9.4), v(-9.6, 13.6), v(-6, 15.6), v(-2.6, 14.4)];
+  const antitr = [v(-2.6, 14.4), v(0.6, 11.6), v(4.2, 13.2), v(6, 17.6), v(4.6, 21)];
+  const concha = [v(-12, -5), v(-6, -9.4), v(1, -8.6), v(7, -4), v(10.6, 3), v(9.4, 12), v(5.4, 14.6), v(1, 11.4), v(-3, 13.6), v(-7, 13.4), v(-10.6, 8.6), v(-12.6, 2)];
+  const cymba = [v(-4.6, -12.4), v(1, -11.4), v(6, -9), v(12, -10.6), v(12.6, -14.6), v(7, -16.2), v(0, -17.6), v(-5.6, -17.2)];
+  const fossa = [v(-4, -23), v(1, -22.8), v(7, -21), v(12.6, -19), v(10.4, -24), v(5.4, -30.4), v(-0.4, -33.4), v(-4.6, -30)];
+  const scapha = [...rim, v(9.4, 22), ...antiB.slice(1), ...supB.slice(1), v(-5.6, -33.4)];
+  const lines = fig(
+    st(outer, 1.05), st(rim, 0.75), st(curl, 0.4, { alpha: 0.6 }),
+    st(antiF, 0.9), st(antiB, 0.7), st(supF, 0.8), st(supB, 0.65), st(infC, 0.75), st(infT, 0.45, { alpha: 0.7 }),
+    st(crus, 0.8), st(crusLow, 0.45, { alpha: 0.7 }), st(tragus, 0.9), st(tragIn, 0.4, { alpha: 0.7 }), st(notch, 0.75), st(antitr, 0.75),
+    // where the ear joins the cheek, in front of the tragus and the lobe
+    st([v(-15, -20), v(-16, -14), v(-12.6, -9)], 0.6), st([v(-9.6, 26), v(-10.4, 18), v(-11.6, 9.4)], 0.5, { alpha: 0.7 }),
+    st([v(1, 30), v(6, 36), v(8, 42)], 0.35, { alpha: 0.5 }),
+  );
+  const canalAt = M(v(-8.4, 3));
+  const canal = fig(...blot(s, canalAt, Math.max(0.5, 1.5 * k)));
+  const deep = (p: Vec) => Math.exp(-((p.x + 8.4) ** 2 / 26 + (p.y - 3) ** 2 / 40));
+  const shade = fig(
+    // the concha: a deep bowl, darkest at the canal under the tragus and under the antihelix
+    shadeIn(s, reg(concha), bb(-13, -10, 25, 26), { tone: tone((p) => 0.62 + 0.5 * deep(p) + Math.max(0, p.x - 5) / 12), spacing: sp(0.85), angle: -0.9, curl: 0.12 }),
+    shadeIn(s, reg(concha), bb(-13, -10, 25, 26), { tone: tone((p) => 1.1 * deep(p) + (p.x > 6 ? 0.6 : 0) + (p.y > 9 ? 0.4 : 0)), spacing: sp(0.75), angle: 0.5, alpha: 0.75 }),
+    shadeIn(s, reg(concha), bb(-13, -10, 25, 26), { tone: tone((p) => 1.4 * deep(p) - 0.2), spacing: sp(0.6), angle: 1.6, alpha: 0.7 }),
+    shadeIn(s, reg(cymba), bb(-6, -18, 19, 8), { tone: tone((p) => 0.62 + (p.x + 6) / 30), spacing: sp(0.75), angle: -0.3, cross: true }),
+    // the scapha: dark just under the curl of the rim, lighter as it climbs onto the antihelix
+    shadeIn(s, reg(scapha), bb(-11, -46, 40, 69), { tone: tone((p) => 1.05 - dist(p, curl) / 4.5 + (p.y > 0 ? 0.1 : 0)), spacing: sp(0.8), angle: -1.1, curl: 0.1 }),
+    shadeIn(s, reg(scapha), bb(-11, -46, 40, 69), { tone: tone((p) => 0.8 - dist(p, curl) / 2.5), spacing: sp(0.8), angle: 0.2, alpha: 0.7 }),
+    shadeIn(s, reg(fossa), bb(-5, -35, 19, 17), { tone: tone((p) => 0.75 - dist(p, supF) / 12 + (p.y + 30) / 40), spacing: sp(0.85), angle: -0.5 }),
+    // the outer face of the rolled rim, toward the back and below
+    shadeIn(s, and(reg([...outer.slice(6, 14), ...rim.slice(6).reverse()]), (p) => { const q = Mi(p); return q.y > 4; }), bb(14, -22, 20, 66), { tone: tone((p) => (p.y - 4) / 30), spacing: sp(0.95), angle: -1.2 }),
+    // the lobe, a soft rounded form: tone on its lower right
+    shadeIn(s, reg([v(14, 22), v(19, 26), v(18, 35), v(14.6, 44), v(7, 49.4), v(-1.6, 48.6), v(-7, 43), v(-8.6, 34), v(-9.6, 26), v(-2.6, 14.4), v(4.6, 21)]), bb(-10, 14, 29, 36), { tone: tone((p) => (p.x + p.y - 32) / 26), spacing: sp(1.05), curl: 0.12 }),
+    shadeIn(s, reg([...tragus, ...tragIn.slice().reverse()]), bb(-17, -9, 6, 19), { tone: tone((p) => 0.3 + (p.y + 9) / 30), spacing: sp(0.85), angle: -1.4 }),
+  );
+  if (detail < 1) return { lines, canal, shade, region: reg(outer.concat([v(-15, -20)])) };
+  return { lines, canal, shade, region: reg(outer.concat([v(-15, -20)])) };
+}
+
+/**
+ * A human ear, after Leonardo's studies: the rolled rim of the helix with its
+ * thickness, the antihelix forking into two crura round the triangular fossa,
+ * the deep bowl of the concha with the canal, tragus, antitragus and the lobe.
+ * Parts: helix (all contours), shade, canal.
  */
 export const ear = define({
   key: "ear", category: "mind", tr: "kulak", en: "ear",
   use: "hearing, listening, audio input, perception",
-  parts: ["helix", "folds", "shade", "canal"],
+  parts: ["helix", "shade", "canal"],
 }, (c: Vec, o: ObjOpts = {}) => {
   const s = scale(o, 200);
-  const outer = [v(-16, -26), v(-14, -38), v(-4, -47), v(10, -49), v(24, -42), v(31, -28), v(31, -10), v(27, 6), v(19, 20), v(16, 32), v(14, 42), v(6, 49), v(-4, 48), v(-9, 40), v(-10, 30), v(-13, 22)];
-  const rim = [v(-10, -30), v(-6, -39), v(6, -43), v(18, -38), v(24, -26), v(24.6, -10), v(21, 4), v(14, 16), v(10, 24)];
-  const antiStem = [v(1, 26), v(7, 18), v(12, 6), v(14, -6), v(13, -16)];
-  const supCrus = [v(13, -16), v(12, -26), v(6, -34)];
-  const infCrus = [v(13, -16), v(6, -18), v(-4, -20)];
-  const crusHelix = [v(-16, -14), v(-10, -16), v(-4, -14), v(2, -10)];
-  const concha = [v(-12, -10), v(-4, -12), v(4, -6), v(9, 4), v(6, 14), v(0, 22), v(-8, 22), v(-12, 14)];
-  const tragus = [v(-13, 22), v(-12, 14), v(-17, 10), v(-17, 2), v(-13, -2), v(-14, -8), v(-16, -14)];
-  const antitragus = [v(-4, 30), v(-2, 24), v(2, 22), v(5, 24)];
-  const helix = fig(stroke(s, outer, { width: s.w * 1.1 }), stroke(s, tragus, { width: s.w * 0.9 }), stroke(s, [v(-16, -26), v(-17, -20), v(-16, -14)], { width: s.w * 0.9 }));
-  const folds = fig(
-    stroke(s, rim, { width: s.w * 0.8 }), stroke(s, antiStem), stroke(s, supCrus, { width: s.w * 0.8 }), stroke(s, infCrus, { width: s.w * 0.8 }),
-    stroke(s, crusHelix, { width: s.w * 0.8 }), stroke(s, antitragus, { width: s.w * 0.8 }),
-    stroke(s, [v(4, 26), v(8, 30), v(10, 38)], { width: s.w * 0.4, alpha: 0.6 }),
-  );
-  const canal = fig(...blot(s, v(-9.4, 5.4), 2.2));
-  const shade = fig(
-    shadeIn(s, insidePoly(concha), [-14, -14, 24, 38], { tone: (p) => 0.55 + (p.x + 12) / 40, spacing: 1, cross: true }),
-    // the groove between rim and antihelix (scapha)
-    shadeIn(s, and(insidePoly([...rim, ...antiStem.slice().reverse(), ...supCrus.slice(1), v(-6, -39)])), [-10, -44, 36, 70], { tone: (p) => 0.35 + (p.y + 30) / 90, spacing: 1.1 }),
-    shadeIn(s, insidePoly([...supCrus, ...infCrus.slice(1).reverse()].concat([v(-4, -20), v(-6, -26), v(0, -32)])), [-6, -34, 20, 20], { tone: 0.55, spacing: 1.1 }),
-    shadeIn(s, and(insidePoly(outer), (p) => p.x > 4 && p.y > 26), [4, 24, 14, 26], { tone: (p) => 0.3 + (p.y - 26) / 40, spacing: 1.2 }),
-    shadeIn(s, insidePoly([...outer.slice(5, 9), ...rim.slice(5, 9).reverse()]), [14, -28, 18, 50], { tone: 0.65, spacing: 1 }),
-  );
-  return place(c, { helix, folds, shade, canal });
+  const e = earDrawing(s, 0, 0, 1);
+  return place(c, { helix: e.lines, shade: e.shade, canal: e.canal });
 });
 
 /**
@@ -824,6 +971,11 @@ const HANZI: Record<string, [number, number][][]> = {
   "人": [[[5.2, 0.6], [4.4, 5], [0.8, 9.4]], [[4.8, 4.2], [7, 7.6], [9.6, 9.2]]],
 };
 
+/** Draw a hanzi with pen strokes: `size` design units square, top-left at (x, y). */
+function hanzi(s: Kit, ch: string, x: number, y: number, size: number): Stroke[] {
+  return (HANZI[ch] ?? []).map((path) => stroke(s, path.map(([a, b]) => v(x + (a / 10) * size, y + (b / 10) * size)), { width: s.w * 0.22, wobble: 0.05, taper: [0.05, 0.25] }));
+}
+
 const cardW = (n: number, h: number) => n * h * 0.6 + (n - 1) * h * 0.09 + h * 0.4;
 
 /** A paper card with a row of hanzi on it, in design units. */
@@ -844,13 +996,14 @@ function hanziCard(s: Kit, chars: string, x: number, y: number, h: number, rot =
  * slot in each side wall. A card with a question in Chinese (你好吗) comes in
  * on the left; inside, a man at a desk looks up the answer in a big rule book
  * (he understands none of it); the answer card (我很好) goes out on the right.
- * Parts: room, slots, furniture, person, book, cardIn, cardOut, shade.
+ * Parts: room, slots, furniture, book, person, hands (the page he turns, the card
+ * he writes on, his hands and pen), cardIn, cardOut, shade.
  * Options: `question`, `answer` (strings of the hanzi 你好吗我是很人).
  */
 export const chineseRoom = define({
   key: "chinese-room", category: "mind", tr: "Çince odası", en: "Chinese room",
   use: "Searle's Chinese room: symbol manipulation without understanding; does the system understand?",
-  parts: ["room", "slots", "furniture", "book", "person", "cardIn", "cardOut", "shade"],
+  parts: ["room", "slots", "furniture", "book", "person", "hands", "cardIn", "cardOut", "shade"],
 }, (c: Vec, o: ObjOpts & { question?: string; answer?: string } = {}) => {
   const s = scale(o, 240);
   const F = { x0: -46, x1: 46, y0: -46, y1: 46 }, B = { x0: -28, x1: 28, y0: -28, y1: 20 };
@@ -895,19 +1048,63 @@ export const chineseRoom = define({
     ...segs(s, [BK(v(11, 11.4)), BK(v(0.4, 11.8)), BK(v(0.4, 7.8)), BK(v(9.6, 7.4))], { width: s.w * 0.6 }, true),
     ...[8.4, 9.2, 10, 10.8].flatMap((y) => [seg(s, BK(v(-9.2, y)), BK(v(-1.4, y + 0.3)), { width: s.w * 0.25, alpha: 0.7 }), seg(s, BK(v(1.4, y + 0.3)), BK(v(9.2, y)), { width: s.w * 0.25, alpha: 0.7 })]),
   );
-  // the man inside, behind the desk, bent over the book
-  const PS = (p: Vec) => v(p.x * 1.35, 9.6 + (p.y - 9.6) * 1.35);
-  const headC = PS(v(0, -4.6));
+  // the man inside, behind the desk, bent over the book: his left hand turns a page, his right writes
+  const headC = v(0, -11);
+  const headPts = ellipsePts(headC, 4.8, 5.9, 0, Math.PI * 2, 30);
+  const page = [v(0.48, 7.64), v(2.6, 4.6), v(5.2, 2.8), v(7.4, 2.2), v(8.8, 7), v(6.4, 8.2), v(3.4, 9.8), v(0.48, 12.44)];
+  // arms as two capsules each (upper arm to the elbow on the desk, forearm to the wrist)
+  const upR = capsule(v(11.6, 0), v(15.8, 7.6), 2.2, 1.9), foR = capsule(v(15.8, 8), v(12.6, 5.4), 1.9, 1.5);
+  const upL = capsule(v(-11.6, 0), v(-15.8, 7.6), 2.2, 1.9), foL = capsule(v(-15.6, 8.6), v(-10.4, 9.2), 1.9, 1.5);
+  const armR = upR, armL = upL;
+  const handR = [v(11, 3.4), v(12.8, 3.6), v(13.6, 5.2), v(13, 6.8), v(11, 7.4), v(10, 6.6), v(10.2, 4.4)];
+  const fingersR = [[v(10.8, 3.6), v(8.4, 3.1)], [v(10.6, 4.6), v(7.9, 4.2)], [v(10.4, 5.7), v(8.1, 5.5)], [v(10.4, 6.7), v(8.7, 6.7)]];
+  const fingerPoly = (a: Vec, b: Vec, r: number) => capsule(a, b, r, r * 0.85);
+  const handL = [v(-10.8, 7.8), v(-8.6, 7.2), v(-6.6, 7.6), v(-5.6, 8.8), v(-5.4, 10.4), v(-6.2, 11.3), v(-8, 11.5), v(-9.8, 11.1), v(-11, 10.4)];
+  const indexL = capsule(v(-6.6, 8.6), v(-4.4, 10.9), 0.62, 0.5), thumbL = capsule(v(-8.4, 7.6), v(-5.6, 8.1), 0.6, 0.5);
+  const card = [v(-6.4, 9.4), v(-0.8, 9.6), v(-0.9, 12.4), v(-6.6, 12.2)];
+  const handsR = or(insidePoly(handR), ...fingersR.map(([a, b]) => insidePoly(fingerPoly(a, b, 0.62))));
+  const handsL = or(insidePoly(handL), insidePoly(indexL), insidePoly(thumbL));
+  const armsR = or(insidePoly(upR), insidePoly(foR), insidePoly(upL), insidePoly(foL));
+  const bodyPts = [v(-12.4, -1.4), v(-7, -2.8), v(-2.4, -3.8), v(2.4, -3.8), v(7, -2.8), v(12.4, -1.4), v(12.8, 7.2), v(-12.8, 7.2)];
+  const personR = or(insidePoly(headPts), insidePoly(bodyPts), armsR, handsR, handsL);
   const person = fig(
-    ellipse(s, headC, 3.8 * 1.35, 4.6 * 1.35, { width: s.w * 0.75 }),
-    stroke(s, [PS(v(-3.8, -5.4)), PS(v(-3, -8.4)), PS(v(0, -9.4)), PS(v(3, -8.4)), PS(v(3.8, -5.4))], { width: s.w * 0.5 }),
-    stroke(s, [PS(v(-2, -4.4)), PS(v(-0.8, -4.2))], { width: s.w * 0.35 }), stroke(s, [PS(v(0.8, -4.2)), PS(v(2, -4.4))], { width: s.w * 0.35 }),
-    seg(s, PS(v(-1.6, -0.2)), PS(v(-1.8, 1.4)), { width: s.w * 0.5 }), seg(s, PS(v(1.6, -0.2)), PS(v(1.8, 1.4)), { width: s.w * 0.5 }),
-    stroke(s, [PS(v(-1.8, 1.4)), PS(v(-6, 2)), PS(v(-9, 3.6)), PS(v(-10, 7.4))], { width: s.w * 0.7 }),
-    stroke(s, [PS(v(1.8, 1.4)), PS(v(6, 2)), PS(v(9, 3.6)), PS(v(10, 7.4))], { width: s.w * 0.7 }),
-    stroke(s, [PS(v(-6.4, 4.4)), PS(v(-6, 7.6)), PS(v(-4, 9.4))], { width: s.w * 0.6 }),
-    stroke(s, [PS(v(6.4, 4.4)), PS(v(6, 7.6)), PS(v(4, 9.4))], { width: s.w * 0.6 }),
-    ellipse(s, PS(v(-3.4, 9.6)), 1.9, 1.2, { width: s.w * 0.5 }), ellipse(s, PS(v(3.4, 9.6)), 1.9, 1.2, { width: s.w * 0.5 }),
+    closedStroke(s, headPts, { width: s.w * 0.75 }),
+    // hair, the bowed face: brows, lowered lids, the nose, the mouth
+    stroke(s, [v(-4.8, -11.6), v(-4.2, -14.8), v(-1.6, -16.8), v(1.8, -16.8), v(4.2, -14.8), v(4.8, -11.6)], { width: s.w * 0.5 }),
+    shadeIn(s, insidePoly([v(-4.8, -11.6), v(-4.2, -14.8), v(-1.6, -16.8), v(1.8, -16.8), v(4.2, -14.8), v(4.8, -11.6), v(4.4, -13.6), v(2, -14.6), v(-2, -14.6), v(-4.4, -13.6)]), [-5, -17, 10, 6], { tone: 0.8, spacing: 0.55, angle: -1.2 }),
+    stroke(s, [v(-3, -11.8), v(-2, -12.2), v(-0.9, -11.9)], { width: s.w * 0.35 }), stroke(s, [v(0.9, -11.9), v(2, -12.2), v(3, -11.8)], { width: s.w * 0.35 }),
+    stroke(s, [v(-2.8, -10.4), v(-2, -10), v(-1.2, -10.4)], { width: s.w * 0.4 }), stroke(s, [v(1.2, -10.4), v(2, -10), v(2.8, -10.4)], { width: s.w * 0.4 }),
+    stroke(s, [v(0.2, -10.2), v(0.6, -8.2), v(-0.2, -7.8)], { width: s.w * 0.35, alpha: 0.8 }),
+    stroke(s, [v(-1, -6.6), v(0, -6.4), v(1, -6.6)], { width: s.w * 0.35 }),
+    stroke(s, [v(-4.9, -11), v(-5.6, -10.6), v(-5.4, -9), v(-4.7, -8.8)], { width: s.w * 0.35 }), stroke(s, [v(4.9, -11), v(5.6, -10.6), v(5.4, -9), v(4.7, -8.8)], { width: s.w * 0.35 }),
+    // neck, shoulders, collar
+    seg(s, v(-2, -5.4), v(-2.3, -3.6), { width: s.w * 0.55 }), seg(s, v(2, -5.4), v(2.3, -3.6), { width: s.w * 0.55 }),
+    hide(s, fig(stroke(s, [v(-2.4, -3.8), v(-7, -2.8), v(-11.6, -1.8)], { width: s.w * 0.7 }), stroke(s, [v(2.4, -3.8), v(7, -2.8), v(11.6, -1.8)], { width: s.w * 0.7 })), armsR),
+    stroke(s, [v(-2.4, -3.8), v(0, -1.2), v(2.4, -3.8)], { width: s.w * 0.45 }),
+    seg(s, v(0, -1.2), v(0, 6.4), { width: s.w * 0.3, alpha: 0.6 }),
+    // arms in sleeves, with cuffs
+    hide(s, fig(closedStroke(s, upR, { width: s.w * 0.7 })), or(insidePoly(foR), handsR)), hide(s, fig(closedStroke(s, foR, { width: s.w * 0.7 })), handsR),
+    hide(s, fig(closedStroke(s, upL, { width: s.w * 0.7 })), or(insidePoly(foL), handsL)), hide(s, fig(closedStroke(s, foL, { width: s.w * 0.7 })), handsL),
+    // folds at the elbows, cuffs at the wrists
+    stroke(s, [v(14.2, 6.4), v(15.4, 7), v(16.2, 6.2)], { width: s.w * 0.3, alpha: 0.7 }), stroke(s, [v(-14.4, 6.6), v(-15.6, 7.2), v(-16.4, 6.4)], { width: s.w * 0.3, alpha: 0.7 }),
+    seg(s, v(13.4, 3.8), v(12.2, 6.8), { width: s.w * 0.45 }), seg(s, v(-11.2, 7.8), v(-11.4, 10.6), { width: s.w * 0.45 }),
+  );
+  // his left hand holds the lifted page by its edge: fingers in front, knuckles and back of the hand behind them
+  const hands = fig(
+    closedStroke(s, page, { width: s.w * 0.55 }),
+    ...[3.6, 4.6, 5.6, 6.6].map((y, k) => seg(s, v(1.6, y + 2.4 - k * 0.2), v(6.6, y - 1.2), { width: s.w * 0.22, alpha: 0.6 })).map((st) => st),
+    hide(s, fig(closedStroke(s, handR, { width: s.w * 0.6 })), or(...fingersR.map(([a, b]) => insidePoly(fingerPoly(a, b, 0.62))))),
+    ...fingersR.map(([a, b]) => closedStroke(s, fingerPoly(a, b, 0.62), { width: s.w * 0.45 })),
+    ...fingersR.map(([a, b]) => seg(s, v(a.x + (b.x - a.x) * 0.55, a.y + (b.y - a.y) * 0.55 - 0.5), v(a.x + (b.x - a.x) * 0.55, a.y + (b.y - a.y) * 0.55 + 0.5), { width: s.w * 0.22, alpha: 0.7 })),
+    // the card he is writing on, and his right hand with the pen
+    hide(s, fig(...segs(s, card, { width: s.w * 0.45 }, true), ...hanzi(s, "我", -2.6, 9.9, 2.2), ...hanzi(s, "很", -5.9, 9.9, 2.2)), handsL),
+    // the pen: its end rises past the thumb, its nib touches the card below the index finger
+    hide(s, fig(seg(s, v(-4, 11.8), v(-8.8, 2.6), { width: s.w * 0.55 }), seg(s, v(-3.6, 11.6), v(-8.3, 2.5), { width: s.w * 0.4 })), or(insidePoly(handL), insidePoly(indexL), insidePoly(thumbL))),
+    hide(s, fig(closedStroke(s, handL, { width: s.w * 0.6 })), or(insidePoly(indexL), insidePoly(thumbL))),
+    hide(s, fig(closedStroke(s, indexL, { width: s.w * 0.45 })), insidePoly(thumbL)),
+    closedStroke(s, thumbL, { width: s.w * 0.45 }),
+    // curled fingers under the palm: three knuckle creases
+    ...[-9.4, -8.2, -7].map((x) => stroke(s, [v(x, 11.3), v(x + 0.3, 10.4), v(x + 0.9, 10)], { width: s.w * 0.28 })),
   );
   const q = o.question ?? "你好吗", a = o.answer ?? "我很好";
   const cin = hanziCard(s, q, F.x0 - 8 - cardW([...q].length, 13), -18, 13, -0.08);
@@ -916,22 +1113,25 @@ export const chineseRoom = define({
     seg(s, b0, v(b0.x - Math.sign(b0.x - a0.x) * 2.2, b0.y - 1.6), { width: s.w * 0.55 }), seg(s, b0, v(b0.x - Math.sign(b0.x - a0.x) * 2.2, b0.y + 1.4), { width: s.w * 0.55 })];
   const cardIn = fig(...cin.outline, ...cin.glyphs, ...arrowTo(v(F.x0 - 10, -1), v(F.x0 + 4, -1)));
   const cardOut = fig(...cout.outline, ...cout.glyphs, ...arrowTo(v(F.x1 - 4, -1), v(F.x1 + 10, -1)));
-  const personR = or(insideEllipse(headC, 5.6, 6.6), insidePoly([v(-10.4, 8), v(-9, 3.4), v(-1.8, 1), v(1.8, 1), v(9, 3.4), v(10.4, 8)].map(PS)));
   const deskR = insidePoly([v(-19.4, 6.6), v(19.4, 6.6), v(19.4, 31), v(-19.4, 31)]);
   const shade = fig(
     // back wall: an even, quiet tone; side walls darker toward the back; ceiling
-    shadeIn(s, and(insideRect(B.x0, B.y0, B.x1 - B.x0, B.y1 - B.y0), not(personR), not(deskR), not(insideRect(-6, -25, 12, 8))), [B.x0, B.y0, B.x1 - B.x0, B.y1 - B.y0], { tone: 0.3, spacing: 1.7, angle: -1.2 }),
+    shadeIn(s, and(insideRect(B.x0, B.y0, B.x1 - B.x0, B.y1 - B.y0), not(personR), not(deskR), not(insideRect(-6, -25, 12, 8))), [B.x0, B.y0, B.x1 - B.x0, B.y1 - B.y0], { tone: 0.3, spacing: 2, angle: -1.2 }),
     shadeIn(s, and(insidePoly([v(F.x1, F.y0), v(B.x1, B.y0), v(B.x1, B.y1), v(F.x1, F.y1)]), not(insidePoly(slotR)), not(insideRect(23, 24, 14, 17))), [B.x1, F.y0, F.x1 - B.x1, F.y1 - F.y0], { tone: (p) => 0.4 + (F.x1 - p.x) / 40, spacing: 1.4, angle: -1.75 }),
     shadeIn(s, and(insidePoly([v(F.x0, F.y0), v(B.x0, B.y0), v(B.x0, B.y1), v(F.x0, F.y1)]), not(insidePoly(slotL))), [F.x0, F.y0, B.x0 - F.x0, F.y1 - F.y0], { tone: (p) => 0.15 + (p.x - F.x0) / 50, spacing: 1.5, angle: -1.4 }),
     shadeIn(s, insidePoly([v(F.x0, F.y0), v(F.x1, F.y0), v(B.x1, B.y0), v(B.x0, B.y0)]), [F.x0, F.y0, F.x1 - F.x0, B.y0 - F.y0], { tone: (p) => 0.25 + (p.y - F.y0) / 40, spacing: 1.6, angle: 0.1 }),
     // under the desk, the desk's front, the man's shadowed side
     shadeIn(s, insideRect(-17.6, 14.4, 35.2, 12), [-18, 14, 36, 13], { tone: (p) => 0.75 - (p.y - 14) / 30, spacing: 1, angle: -0.6 }),
     shadeIn(s, insideRect(-19, 12, 38, 2.4), [-19, 12, 38, 2.4], { tone: 0.8, spacing: 0.7, angle: 1.4 }),
-    shadeIn(s, and(personR, (p) => p.x > 2 && p.y < 6.4), [0, -18, 15, 26], { tone: 0.55, spacing: 0.8 }),
+    shadeIn(s, and(or(insidePoly(headPts), insidePoly(bodyPts), armsR), not(handsR), not(insidePoly(page)), (p) => p.x > 1.6 && !(p.y < -15)), [0, -17, 18, 28], { tone: (p) => 0.35 + p.x / 40, spacing: 0.75 }),
+    shadeIn(s, and(or(insidePoly(upL), insidePoly(foL)), not(handsL), (p) => p.y > 8.4 || p.x < -15.6), [-18.5, 0, 10, 12], { tone: 0.5, spacing: 0.6 }),
+    shadeIn(s, and(handsR, (p) => p.y > 5.4), [8, 3, 6, 5], { tone: 0.55, spacing: 0.5 }),
+    shadeIn(s, and(insidePoly(handL), not(insidePoly(indexL)), (p) => p.y > 9.8), [-11, 9.6, 6, 2.2], { tone: 0.45, spacing: 0.45 }),
+    shadeIn(s, and(insidePoly(page), (p) => p.x < 4), [0, 2, 9, 11], { tone: 0.3, spacing: 0.7, angle: 1.2 }),
     // the frame's cut edge, solid
     shadeIn(s, and(insideRect(F.x0 - 4, F.y0 - 4, F.x1 - F.x0 + 8, F.y1 - F.y0 + 7), not(insideRect(F.x0, F.y0, F.x1 - F.x0, F.y1 - F.y0))), [F.x0 - 4, F.y0 - 4, F.x1 - F.x0 + 8, F.y1 - F.y0 + 8], { tone: 1, spacing: 0.9 }),
   );
-  return place(c, { room, slots, furniture, book, person, cardIn, cardOut, shade });
+  return place(c, { room, slots, furniture: hide(s, furniture, personR), book: hide(s, book, or(personR, insidePoly(page))), person, hands, cardIn, cardOut, shade });
 });
 
 /**
