@@ -67,6 +67,19 @@ A full worked example, one concept shown end to end with almost no words, is
 Turing as an engraving, the agent family, and a superintelligence that does
 not fit in its sandbox.
 
+### Objects (`src/objects/`)
+
+A library of 123 reusable drawn things for the series, in Leonardo/Cajal plate
+style with named parts and scene handles: a mind shelf (person, brain, eye,
+Chinese room, curtain machine, Turing test), chance (dice, urn, belief bars,
+cards, Galton board, fog of war), search (decision tree, maze, chess, Go, maps),
+learning (data fit, Goodhart rug, gears, gradient valley, rewards), language
+(token strip, positional waves, attention links, multimodal), machines (chip,
+GPU, rack, robot arm) and the world (globe, mountains, clocks, keys, doors).
+`object("die", v(960, 540), { value: 6 })` makes any of them; `tools/library.ts`
+writes one folder per object (`image.png`, `strokes.json`, `draw.mp4`,
+`meta.json`) plus catalog sheets. See `src/objects/README.md`.
+
 ### Tensors (`tensors.ts`)
 
 For explaining models: `wash(x, y, w, h, { tone })` is a flat ink wash laid by a
