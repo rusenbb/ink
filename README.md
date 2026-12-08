@@ -133,6 +133,32 @@ CLI). `recolor` still blends one part smoothly to any ink.
 pen while it plays, `examples/acting.ts` is a 15 s acting test for the agent
 (a posable figure: its strokes are rebuilt every frame from pose numbers).
 
+### Live drawings and physics (`live.ts`)
+
+Many objects take a number: a clock's `time`, an hourglass's `fill`, a
+balance's `tilt`, a gauge's `value`, a die's `turn`. `liveObject(key, params)`
+rebuilds the drawing from those numbers every frame (same seeds, so the line
+never boils) and `set(node, params)` tweens them. So the meaningful part moves
+(the hands sweep, the sand drains, the beam tips) instead of the whole object
+sliding as a sprite.
+
+```ts
+const clock = liveObject("clock", { time: [10, 10] }, { size: 380, seed: 9 }).at(960, 540);
+s.play(draw(clock));
+s.play(set(clock, { time: [7, 40] }, { duration: 2.6 }));   // rewind
+```
+
+`live(make, params)` does the same for any maker function. `simulate(nodes,
+state0, step, apply, { duration })` runs a small fixed-step physics model once
+and plays it back (deterministic, so `snap` and parallel renders agree).
+
+Examples: `examples/live-journey.ts` (one notebook page, the camera travels, an
+object is carried to the next station, the page is the recap),
+`examples/live-scale.ts` (pencil underdrawing, ink, watercolour, then coins fall
+and the beam swings and settles by torque and damping),
+`examples/live-descent.ts` (contours coloured by height, a heavy ball simulated
+on the landscape, the loss curve drawn in step, the camera tips over into a map).
+
 ### Portraits from photos
 
 ```ts
